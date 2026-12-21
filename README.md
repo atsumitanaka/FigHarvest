@@ -46,14 +46,13 @@ No cloud writes happen without the opt-in GitHub mirror.
 
 ## 🚀 チームメンバー向けセットアップガイド (日本語)
 
-**FigHarvest はご自身の Mac にインストールしてお使いいただきます**
+**FigHarvest はご自身の PC にインストールしてお使いいただきます**
 （共有サーバー運用はセキュリティ対策中のため、現時点では個人インストール
 推奨です）。API キー・抽出した DB・編集データすべてご自身の手元に
 保管されるため、他のユーザーから見られる心配はありません。
 
 ### 必要なもの
 
-- **Mac** (Apple Silicon / Intel どちらも可)
 - **NIMS イントラネット**（wpd-auto バックエンド `starryai.nims.go.jp`
   へのアクセス、または VPN）
 - **Claude もしくは Gemini の API キー**（各自の Anthropic / Google
