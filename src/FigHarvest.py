@@ -5700,6 +5700,9 @@ def _json_dumps_bytes(obj):
 from license_utils import (  # noqa: F401
     _extract_doi_from_text, _crossref_license, OA_FREE_STATUSES,
     _unpaywall_oa_pdf, _download_pdf_bytes,
+    _pdf_license_from_bytes, _reconcile_license,
+    _extract_doi_from_pdf_bytes,
+    is_experimental_paper,
 )
 
 
@@ -5720,96 +5723,18 @@ def _ai_kmds_extraction_section(ss):
     model = ss.get("_ai_model", "")
 
     # ===================================================================
-    # Step 1 (左) : DOI → ライセンス確認
-    # Step 2 (右) : PDF 取得 (自動 or 手動アップロード)
-    # Step 3 (下) : 設定確認 → 🚀 抽出開始
+    # Step 1: PDF + DOI 入力
+    # Step 2: 自動判定 (OA/ライセンス → 実験論文)。全部ローカル or abstract 経由で、
+    #         非 OA の PDF 本文は一切 LLM へ送信しない。
+    # Step 3: 全チェック通過で 🚀 抽出開始
     # ===================================================================
 
-    step1_col, step2_col = st.columns(2, gap="large")
-
-    # ─── Step 1: DOI + License ──────────────────────────────
-    with step1_col:
-        st.markdown("### 1️⃣ DOI とライセンス")
-        _doi_guess = _extract_doi_from_text(pdf_name_ai)
-        doi_input = st.text_input(
-            "DOI",
-            value=ss.get("_kmds_doi_override", _doi_guess),
-            key="_kmds_doi_override",
-            placeholder="10.1038/s41467-026-69799-x",
-            help=f"ファイル名から推定: `{_doi_guess or '(推定できず)'}`。"
-                 "違えば書き換えてください。",
-        )
-        license_info = _crossref_license(doi_input) if doi_input else {
-            "status": "unknown", "reason": "DOI 未指定"}
-        _status = license_info["status"]
-        _reason = license_info.get("reason", "")
-        _lurl = license_info.get("license_url")
-        _pub = license_info.get("publisher", "")
-        _title = (license_info.get("title") or "")[:80]
-
-        if _status in OA_FREE_STATUSES:
-            st.success(
-                f"✅ **{_reason}** — Open Access、抽出可\n\n"
-                + (f"出版社: {_pub}\n\n" if _pub else "")
-                + (f"タイトル: _{_title}..._" if _title else "")
-            )
-            consent = True
-        elif _status in ("oa_other", "oa_restricted",
-                          "elsevier_tdm", "closed", "unknown", "error"):
-            # Hard block: only CC BY / CC0 proceed. Previously we showed
-            # a "I understand" checkbox and let the curator pass closed
-            # papers through under their own responsibility, but the
-            # team policy is now OA-only — confidentiality risk from
-            # sending closed PDFs to a commercial LLM is not worth it.
-            _icon = ("🚫" if _status in ("closed", "elsevier_tdm")
-                     else "⚠️")
-            st.error(
-                f"{_icon} **{_reason}**\n\n"
-                + (f"出版社: {_pub}\n\n" if _pub else "")
-                + (f"タイトル: _{_title}..._\n\n" if _title else "")
-                + "**OA (CC BY / CC0) ではないため、商用 LLM への送信は "
-                  "ブロックされます。**  \n"
-                + "- 著者 preprint が arXiv にあれば Scopus Filter の "
-                  "arXiv fallback で探せます  \n"
-                + "- 同じタイトルで別ソース (sciengine.com 等) に "
-                  "OA 版がある場合は、その DOI で再試行してください  \n"
-                + "- CrossRef の判定が誤っていると思う場合は DOI を "
-                  "手動で修正してください"
-            )
-            consent = False
-            # Log once per (doi, status) combination so a curator who
-            # idly leaves the page open doesn't spam the audit table
-            # on every Streamlit re-render.
-            _blk_key = f"{doi_input}|{_status}"
-            _blk_seen = ss.setdefault("_license_block_logged", set())
-            if _blk_key not in _blk_seen:
-                _blk_seen.add(_blk_key)
-                try:
-                    import ald_db as _ald_log
-                    _ald_log.log_action(
-                        _user_db_path(), user=_current_user(),
-                        action="license_blocked",
-                        doi=(doi_input or None), license_status=_status,
-                        details={"publisher": _pub, "title": _title,
-                                  "reason": _reason},
-                    )
-                except Exception:
-                    pass
-        else:
-            consent = False
-        if _lurl:
-            st.caption(f"License URL: {_lurl}")
-
-    # ─── Step 2: PDF 取得 ───────────────────────────────────
-    with step2_col:
-        st.markdown("### 2️⃣ 論文 PDF")
-
-        _doi_for_auto = (doi_input or _extract_doi_from_text(pdf_name_ai)
-                          or "").strip()
-
-        # Shared file uploader (session_state links it to Paper → wpd-auto)
+    # ─── Step 1: PDF + DOI ──────────────────────────────────
+    st.markdown("### 1️⃣ 論文 PDF と DOI")
+    step1a, step1b = st.columns(2, gap="large")
+    with step1a:
         _pdf_up = st.file_uploader(
-            "📄 手動アップロード",
+            "📄 PDF アップロード",
             type=["pdf"], key="_kmds_pdf_up_ai",
             help="Paper → wpd-auto タブでアップロード済なら自動で読込。"
                  "ここで差し替えると両タブに反映。",
@@ -5819,35 +5744,51 @@ def _ai_kmds_extraction_section(ss):
             ss["paper_wpda_pdf_name"] = _pdf_up.name
             pdf_bytes_ai = _pdf_up.getvalue()
             pdf_name_ai = _pdf_up.name
+        if pdf_bytes_ai:
+            st.caption(f"📄 `{pdf_name_ai}` ({len(pdf_bytes_ai):,} bytes)")
+        else:
+            st.caption("📄 PDF 未読込")
 
-        # Unpaywall OA auto-download (only shown if DOI is known)
+    with step1b:
+        _doi_from_name = _extract_doi_from_text(pdf_name_ai)
+        _doi_from_pdf = (_extract_doi_from_pdf_bytes(pdf_bytes_ai)
+                          if pdf_bytes_ai else "")
+        _doi_guess = _doi_from_name or _doi_from_pdf
+        doi_input = st.text_input(
+            "DOI (任意)",
+            value=ss.get("_kmds_doi_override", _doi_guess),
+            key="_kmds_doi_override",
+            placeholder="10.1038/s41467-026-69799-x",
+            help=(f"推定: ファイル名=`{_doi_from_name or '-'}` / "
+                   f"PDF本文=`{_doi_from_pdf or '-'}`。  \n"
+                   "空欄でも PDF 本文だけで判定できます (CC BY/CC0 の "
+                   "明記が必要)。CrossRef で裏取りしたい場合は入力を。"),
+        )
+        _doi_for_auto = (doi_input or _doi_guess or "").strip()
+        # Unpaywall auto-fetch (DOI 判明時のみ表示)
         if _doi_for_auto:
             oa = _unpaywall_oa_pdf(_doi_for_auto)
-            st.markdown("**または自動取得 (OA 論文のみ):**")
             _fetch_btn = st.button(
-                "⬇ Unpaywall から取得",
+                "⬇ Unpaywall から PDF 取得",
                 disabled=not oa.get("url_for_pdf") or bool(pdf_bytes_ai),
                 use_container_width=True,
-                help=("OA 版が見つかった場合、publisher / repository から "
-                      "PDF を直接ダウンロード。"
+                help=("OA 版 PDF を publisher / repository から直接 DL"
                       if oa.get("url_for_pdf")
                       else f"Unpaywall: {oa.get('reason')} — 自動取得不可"),
             )
             if oa.get("url_for_pdf"):
                 st.caption(
-                    f"🟢 OA source: **{oa.get('host_type') or '?'}** / "
-                    f"version: `{oa.get('version') or '?'}` / "
-                    f"license: `{oa.get('license') or '?'}`"
+                    f"🟢 OA: {oa.get('host_type') or '?'} / "
+                    f"ver: `{oa.get('version') or '?'}` / "
+                    f"lic: `{oa.get('license') or '?'}`"
                 )
             elif oa.get("landing_url"):
-                st.caption(
-                    f"🔗 [landing page]({oa.get('landing_url')}) (手動 DL 要)"
-                )
+                st.caption(f"🔗 [landing]({oa['landing_url']}) (手動 DL 要)")
             else:
-                st.caption(f"⚪ {oa.get('reason', 'Unpaywall に情報無し')}")
+                st.caption(f"⚪ {oa.get('reason', 'Unpaywall 情報無し')}")
 
             if _fetch_btn and oa.get("url_for_pdf"):
-                with st.spinner(f"DL 中…"):
+                with st.spinner("DL 中…"):
                     _pdf_bytes, _pdf_fname, _pdf_err = _download_pdf_bytes(
                         oa["url_for_pdf"],
                         referer=oa.get("landing_url") or "",
@@ -5856,40 +5797,207 @@ def _ai_kmds_extraction_section(ss):
                     st.error(f"❌ {_pdf_err}")
                     _landing = oa.get("landing_url")
                     if _landing and _landing != oa.get("url_for_pdf"):
-                        st.info("landing URL 経由を試します…")
-                        with st.spinner("再試行…"):
+                        with st.spinner("landing 経由で再試行…"):
                             _pdf_bytes, _pdf_fname, _pdf_err2 = (
                                 _download_pdf_bytes(_landing))
                         if _pdf_err2:
-                            st.error(f"❌ 再試行も失敗: {_pdf_err2}")
-                            st.markdown(
-                                f"🔗 手動 DL: [{_landing}]({_landing})")
+                            st.error(f"❌ 再試行失敗: {_pdf_err2}")
+                            st.markdown(f"🔗 手動 DL: [{_landing}]({_landing})")
                         else:
                             _pdf_err = ""
                     elif _landing:
-                        st.markdown(
-                            f"🔗 手動 DL: [{_landing}]({_landing})")
+                        st.markdown(f"🔗 手動 DL: [{_landing}]({_landing})")
                 if not _pdf_err and _pdf_bytes:
                     ss["paper_wpda_pdf_bytes"] = _pdf_bytes
                     ss["paper_wpda_pdf_name"] = _pdf_fname
                     pdf_bytes_ai = _pdf_bytes
                     pdf_name_ai = _pdf_fname
                     st.success(
-                        f"✅ 取得完了: `{_pdf_fname}` "
-                        f"({len(_pdf_bytes):,} bytes)"
+                        f"✅ 取得: `{_pdf_fname}` ({len(_pdf_bytes):,} bytes)"
                     )
                     st.rerun()
         else:
-            st.caption("💡 Step 1 で DOI を入れると Unpaywall 自動取得が使えます。")
+            st.caption("💡 DOI 入力で Unpaywall 自動取得が使えます。")
 
-        # Current PDF status
-        if pdf_bytes_ai:
-            st.success(
-                f"📄 **PDF 準備完了**  \n"
-                f"`{pdf_name_ai}` ({len(pdf_bytes_ai):,} bytes)"
-            )
-        else:
-            st.warning("📄 PDF 未読込")
+    # ─── Step 2: 自動判定 (OA + ライセンス + 実験論文) ──────────────
+    st.markdown("### 2️⃣ 自動判定")
+
+    # Defaults so Step 3 can always read these variables, even when
+    # the user hasn't filled in DOI / PDF yet.
+    license_ok = False
+    experimental_ok = False
+    _final_status = "unknown"
+    _is_experimental = None
+
+    if not doi_input and not pdf_bytes_ai:
+        st.info("PDF / DOI どちらかを入力すると判定が走ります。")
+    else:
+        step2a, step2b = st.columns(2, gap="large")
+
+        # ── 2a. OA + ライセンス (ローカル + CrossRef のみ、LLM 不使用) ──
+        with step2a:
+            st.markdown("**🔐 OA / ライセンス**")
+            crossref_info = (_crossref_license(doi_input) if doi_input
+                             else {"status": "unknown",
+                                   "reason": "DOI 未指定",
+                                   "publisher": "", "title": "",
+                                   "license_url": None})
+            pdf_lic_info = (_pdf_license_from_bytes(pdf_bytes_ai)
+                            if pdf_bytes_ai
+                            else {"status": "unknown",
+                                  "reason": "PDF 未読込",
+                                  "matched": []})
+            reconciled = _reconcile_license(crossref_info, pdf_lic_info)
+            _final_status = reconciled["status"]
+            _reason = reconciled.get("reason", "")
+            _pub = reconciled.get("publisher", "")
+            _title = (reconciled.get("title") or "")[:80]
+            _lurl = reconciled.get("license_url")
+
+            license_ok = _final_status in OA_FREE_STATUSES
+            if license_ok:
+                st.success(
+                    f"✅ **{crossref_info.get('reason', '')}**  \n"
+                    f"{pdf_lic_info.get('reason', '')}"
+                )
+            elif _final_status == "conflict":
+                st.error(
+                    f"⚠ **メタデータ不一致 — 抽出ブロック**\n\n{_reason}\n\n"
+                    "CrossRef と PDF 本文が食い違う場合、CrossRef 側の "
+                    "入力ミスか、著者版と出版版でライセンスが違う可能性が "
+                    "あります。別経路の OA 版 DOI で再試行してください。"
+                )
+            else:
+                _icon = ("🚫" if _final_status in ("closed", "elsevier_tdm")
+                         else "⚠️")
+                st.error(
+                    f"{_icon} **{crossref_info.get('reason', '')}**\n\n"
+                    + (f"PDF 本文: {pdf_lic_info.get('reason', '')}\n\n"
+                        if pdf_bytes_ai else "")
+                    + "**CC BY / CC0 以外は商用 LLM への送信をブロック。**  \n"
+                    + "- arXiv preprint があれば Scopus Filter から探せます  \n"
+                    + "- 別ソース (sciengine.com 等) の OA 版 DOI で再試行可"
+                )
+                # Log once per (doi, status) to keep the audit trail clean.
+                _blk_key = f"{doi_input}|{_final_status}"
+                _blk_seen = ss.setdefault("_license_block_logged", set())
+                if _blk_key not in _blk_seen:
+                    _blk_seen.add(_blk_key)
+                    try:
+                        import ald_db as _ald_log
+                        _ald_log.log_action(
+                            _user_db_path(), user=_current_user(),
+                            action="license_blocked",
+                            doi=(doi_input or None),
+                            license_status=_final_status,
+                            details={
+                                "publisher": _pub, "title": _title,
+                                "crossref_status": reconciled.get(
+                                    "crossref_status"),
+                                "pdf_status": reconciled.get("pdf_status"),
+                                "reason": _reason,
+                            },
+                        )
+                    except Exception:
+                        pass
+            if _pub or _title:
+                st.caption(
+                    (f"出版社: {_pub}" if _pub else "")
+                    + ("  /  " if _pub and _title else "")
+                    + (f"_{_title}..._" if _title else "")
+                )
+            if _lurl:
+                st.caption(f"License URL: {_lurl}")
+            if pdf_lic_info.get("matched"):
+                with st.expander("PDF 本文で検出した表記"):
+                    for lbl, snip in pdf_lic_info["matched"]:
+                        st.caption(f"- `{lbl}` : {snip[:120]}")
+
+        # ── 2b. 実験論文判定 (OA 通過時のみ、LLM は abstract のみに送信) ──
+        with step2b:
+            st.markdown("**🧪 実験論文判定**")
+            if not license_ok:
+                st.caption("⬜ OA 判定を通過後に実行されます。")
+            else:
+                if not doi_input:
+                    st.caption("🔍 DOI 無しのため PDF 本文キーワードのみで判定")
+                # Cache key uses the DOI when present, else a short digest of
+                # the PDF bytes so re-uploads don't re-run the heuristic.
+                _exp_key_src = doi_input or (
+                    f"pdf:{hash(pdf_bytes_ai[:4096]) if pdf_bytes_ai else 'none'}")
+                exp_cache_key = f"_exp_judgment_{_exp_key_src}|{provider}|{model}"
+                exp_result = ss.get(exp_cache_key)
+                _re_btn = st.button(
+                    "🔄 再判定", key=f"_exp_rerun_{_exp_key_src}",
+                    help="abstract / heuristic 再評価", use_container_width=True,
+                )
+                if _re_btn:
+                    exp_result = None
+                if exp_result is None:
+                    with st.spinner("abstract を取得して判定中…"):
+                        exp_result = is_experimental_paper(
+                            doi=doi_input,
+                            pdf_bytes=pdf_bytes_ai,
+                            api_key=api_key,
+                            provider=provider,
+                            model=model,
+                        )
+                    ss[exp_cache_key] = exp_result
+
+                _is_experimental = exp_result.get("is_experimental")
+                experimental_ok = bool(_is_experimental)
+                _ptype = exp_result.get("paper_type") or ""
+                _conf = exp_result.get("confidence") or ""
+                _method = exp_result.get("method") or ""
+                _exp_reason = exp_result.get("reason") or ""
+                _cr_type = exp_result.get("cr_type") or ""
+
+                if experimental_ok:
+                    st.success(
+                        f"✅ **実験論文** ({_ptype})  \n"
+                        f"判定: `{_method}` / 確度: `{_conf}`  \n"
+                        f"{_exp_reason}"
+                    )
+                else:
+                    st.error(
+                        f"🚫 **非実験論文** ({_ptype})  \n"
+                        f"判定: `{_method}` / 確度: `{_conf}`  \n"
+                        f"{_exp_reason}\n\n"
+                        "実験データが含まれない論文はグラフ抽出対象外のため "
+                        "抽出をブロックします。"
+                    )
+                    # Log the non-experimental block once per DOI so the
+                    # audit trail can show why the extract button stayed
+                    # disabled.
+                    _nex_key = f"{doi_input}|non_experimental"
+                    _nex_seen = ss.setdefault(
+                        "_non_experimental_logged", set())
+                    if _nex_key not in _nex_seen:
+                        _nex_seen.add(_nex_key)
+                        try:
+                            import ald_db as _ald_log
+                            _ald_log.log_action(
+                                _user_db_path(), user=_current_user(),
+                                action="non_experimental_blocked",
+                                doi=(doi_input or None),
+                                license_status=_final_status,
+                                details={
+                                    "paper_type": _ptype,
+                                    "method": _method,
+                                    "confidence": _conf,
+                                    "cr_type": _cr_type,
+                                    "reason": _exp_reason,
+                                },
+                            )
+                        except Exception:
+                            pass
+                if _cr_type:
+                    st.caption(f"CrossRef type: `{_cr_type}`")
+                if exp_result.get("abstract"):
+                    with st.expander("Abstract (CrossRef 公開メタデータ)"):
+                        st.caption(exp_result["abstract"][:1200]
+                                   + ("..." if len(exp_result["abstract"]) > 1200
+                                      else ""))
 
     # ─── Step 3: 抽出実行 ──────────────────────────────────
     st.divider()
@@ -5905,14 +6013,16 @@ def _ai_kmds_extraction_section(ss):
         _checks.append(("API キー", bool(api_key)))
         _checks.append(("モデル", bool(model)))
         _checks.append(("PDF", bool(pdf_bytes_ai)))
-        _checks.append(("ライセンス同意", bool(consent)))
+        _checks.append(("OA/ライセンス", bool(license_ok)))
+        _checks.append(("実験論文", bool(experimental_ok)))
         _ok_cnt = sum(1 for _, ok in _checks if ok)
         _summary = " ".join(
             f"{'✅' if ok else '⬜'} {lab}" for lab, ok in _checks
         )
         st.caption(f"準備状況 ({_ok_cnt}/{len(_checks)}): {_summary}")
     with _s3b:
-        btn_disabled = not (api_key and pdf_bytes_ai and model and consent)
+        btn_disabled = not (api_key and pdf_bytes_ai and model
+                             and license_ok and experimental_ok)
         _run_btn = st.button(
             f"🚀 {provider} で抽出開始", key="paper_ai_run",
             type="primary", use_container_width=True, disabled=btn_disabled,
