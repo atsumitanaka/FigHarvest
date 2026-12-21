@@ -221,3 +221,10 @@ test_render.py
 
 # local Starrydata API capture (may contain session/CSRF tokens)
 starrydata_api_capture.json
+
+# FigHarvest runtime data (per-user DuckDB + session cache now colocated with source)
+*.duckdb
+session_cache/
+
+# Local patch stash (not part of the shipped tree)
+dataset-multi-select.patch
