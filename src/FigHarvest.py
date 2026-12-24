@@ -5508,7 +5508,7 @@ def _cleanup_orphans_for_paper(conn, paper_doi: str) -> dict:
 
 def data_browser_tab():
     """📊 Local accumulator browser — papers / samples / cross-paper plot."""
-    st.subheader("📊 データブラウザ (蓄積された論文)")
+    st.subheader("📊 Data Browser (collected papers)")
     st.caption(f"DB: `{_user_db_path()}` (サイドバーでユーザー切替可)")
     import ald_db, pandas as _pd, json as _jb
     try:
@@ -5579,11 +5579,11 @@ def data_browser_tab():
     c2.metric("sample", int(papers_df["n_samples"].sum()))
     c3.metric("データ点", int(papers_df["n_points"].sum()))
 
-    st.markdown("### 論文一覧")
+    st.markdown("### Paper List")
     st.dataframe(papers_df, use_container_width=True, hide_index=True,
                  height=240)
 
-    st.markdown("### 論文を選択して詳細")
+    st.markdown("### Select a paper for details")
     paper_pick = st.selectbox(
         "DOI",
         options=papers_df["doi"].tolist(),
@@ -5717,10 +5717,88 @@ def _ai_kmds_extraction_section(ss):
     pdf_bytes_ai = ss.get(k_bytes, b"")
     pdf_name_ai = ss.get(k_name, "paper.pdf")
 
-    st.subheader("AI で自動抽出")
     provider = ss.get("_ai_provider", "Gemini")
     api_key = ss.get("_ai_key", "")
     model = ss.get("_ai_model", "")
+
+    # Scopus Filter から Select された論文の情報を Step 1 の上に表示。
+    # pills + タイトル + 著者 + ジャーナル/年/DOI、右端に Original Paper
+    # ボタン。Streamlit の st.columns で左右分割。
+    _hv_q = ss.get("_harvest_queue") or []
+    _picked = _hv_q[0] if _hv_q else None
+    if _picked:
+        _pk_doi = str(_picked.get("doi") or "").strip()
+        _pk_title = str(_picked.get("title") or "(無題)")
+        _pk_authors = str(_picked.get("authors") or "")
+        _pk_year = str(_picked.get("year") or "")
+        _pk_src = str(_picked.get("source") or "")
+        _pk_cat = str(_picked.get("category") or "")
+        _pk_lic = str(_picked.get("license") or "")
+        _pk_lic_status = str(_picked.get("license_status") or "")
+
+        # Pill 色定義 (Scopus Filter と同じパレット)。
+        _LIC_PILL_HV = {
+            "cc_by":        ("CC BY",         "#1b5e20", "#c8e6c9"),
+            "cc0":          ("CC0",           "#0d47a1", "#bbdefb"),
+        }
+        _CAT_PILL_HV = {
+            "experimental":  ("experimental",  "#004d40", "#b2dfdb"),
+            "mixed":         ("mixed",         "#311b92", "#d1c4e9"),
+        }
+        _pills = ""
+        if _pk_lic_status in _LIC_PILL_HV:
+            _lbl, _fg, _bg = _LIC_PILL_HV[_pk_lic_status]
+            if _pk_lic_status == "cc_by":
+                _lbl = _pk_lic or "CC BY"
+            _pills += (
+                f"<span style='display:inline-block;padding:2px 10px;"
+                f"border-radius:12px;background:{_bg};color:{_fg};"
+                f"font-size:0.75rem;font-weight:600;margin-right:6px'>"
+                f"{_lbl}</span>")
+        if _pk_cat in _CAT_PILL_HV:
+            _lbl, _fg, _bg = _CAT_PILL_HV[_pk_cat]
+            _pills += (
+                f"<span style='display:inline-block;padding:2px 10px;"
+                f"border-radius:12px;background:{_bg};color:{_fg};"
+                f"font-size:0.75rem;font-weight:600;margin-right:6px'>"
+                f"{_lbl}</span>")
+
+        # 1 行目メタ (著者 or 無し)、2 行目メタ (ジャーナル · 年 · DOI)。
+        _meta2_bits = []
+        if _pk_src:
+            _meta2_bits.append(f"<i>{_pk_src}</i>")
+        if _pk_year:
+            _meta2_bits.append(_pk_year)
+        if _pk_doi:
+            _meta2_bits.append(f"<code>{_pk_doi}</code>")
+        _meta1_html = (f"<br><small style='color:#444'>{_pk_authors}</small>"
+                       if _pk_authors else "")
+        _meta2_html = (f"<br><small style='color:#666'>"
+                       f"{' · '.join(_meta2_bits)}</small>"
+                       if _meta2_bits else "")
+
+        with st.container(border=True):
+            _pc_left, _pc_right = st.columns([6, 1])
+            with _pc_left:
+                st.markdown(
+                    f"{_pills}<br>"
+                    f"<span style='font-weight:600;font-size:1rem;"
+                    f"line-height:1.3'>{_pk_title}</span>"
+                    f"{_meta1_html}{_meta2_html}",
+                    unsafe_allow_html=True,
+                )
+            with _pc_right:
+                if _pk_doi:
+                    st.link_button(
+                        ":material/open_in_new: Original Paper",
+                        f"https://doi.org/{_pk_doi}",
+                        use_container_width=True,
+                        help="doi.org を新タブで開く (PDF DL 用)",
+                    )
+
+        # Step 1 との間に少し air を入れる。
+        st.markdown("<div style='height:0.6rem'></div>",
+                    unsafe_allow_html=True)
 
     # ===================================================================
     # Step 1: PDF + DOI 入力
@@ -5730,97 +5808,99 @@ def _ai_kmds_extraction_section(ss):
     # ===================================================================
 
     # ─── Step 1: PDF + DOI ──────────────────────────────────
-    st.markdown("### 1️⃣ 論文 PDF と DOI")
-    step1a, step1b = st.columns(2, gap="large")
-    with step1a:
-        _pdf_up = st.file_uploader(
-            "📄 PDF アップロード",
-            type=["pdf"], key="_kmds_pdf_up_ai",
-            help="Paper → wpd-auto タブでアップロード済なら自動で読込。"
-                 "ここで差し替えると両タブに反映。",
+    st.markdown("### 1️⃣ Upload Paper PDF")
+
+    # Streamlit doesn't actually wrap child widgets inside a st.markdown
+    # <div>, so scoped CSS like `.kmds-step1-drop [data-testid=...]` never
+    # matches. Instead, style the dropzone globally — orange dashed border
+    # applies to every file_uploader on the page, which is fine because
+    # the only prominent one is Step 1. Curators repeatedly missed the
+    # dropzone when the Scopus-preset DOI pulled focus to the right column,
+    # so making it visually dominant is worth the global side-effect.
+    st.markdown("""
+    <style>
+      [data-testid="stFileUploaderDropzone"] {
+        border: 2px dashed #ff6f00 !important;
+        background: #fff8e1 !important;
+        min-height: 140px !important;
+      }
+      [data-testid="stFileUploaderDropzone"]:hover {
+        background: #ffecb3 !important;
+        border-color: #e65100 !important;
+      }
+      [data-testid="stFileUploaderDropzoneInstructions"] span,
+      [data-testid="stFileUploaderDropzoneInstructions"] small {
+        color: #bf360c !important;
+      }
+      [data-testid="stFileUploaderDropzoneInstructions"] span {
+        font-weight: 700 !important;
+      }
+    </style>
+    """, unsafe_allow_html=True)
+
+    # Drop zone が full-width、DOI 検出は裏で走らせて下に 1 行だけ表示。
+    _pdf_up = st.file_uploader(
+        "📄 ここに論文 PDF をドロップ",
+        type=["pdf"], key="_kmds_pdf_up_ai",
+        help="Paper → wpd-auto タブでアップロード済なら自動で読込。"
+             "ここで差し替えると両タブに反映。",
+    )
+    if _pdf_up is not None:
+        ss["paper_wpda_pdf_bytes"] = _pdf_up.getvalue()
+        ss["paper_wpda_pdf_name"] = _pdf_up.name
+        pdf_bytes_ai = _pdf_up.getvalue()
+        pdf_name_ai = _pdf_up.name
+
+    # DOI auto-detect (Scopus preset → filename → PDF body) — 入力欄は廃止。
+    # PDF 本文に DOI が無い超レアケースのみ PDF-only ライセンス判定に fallback。
+    _doi_from_name = _extract_doi_from_text(pdf_name_ai)
+    _doi_from_pdf = (_extract_doi_from_pdf_bytes(pdf_bytes_ai)
+                      if pdf_bytes_ai else "")
+    _doi_preset = (ss.get("_kmds_doi_override") or "").strip()
+    _doi_auto = _doi_preset or _doi_from_name or _doi_from_pdf
+    doi_input = _doi_auto
+    ss["_kmds_doi_override"] = _doi_auto
+
+    # 1 行ステータス: PDF 状態 + DOI (リンク化) をまとめる。
+    # DOI 自体を a タグにしてOriginal Paperへ飛ばす (別途リンクボタンは置かない)。
+    if pdf_bytes_ai and _doi_auto:
+        _src = ("Scopus" if _doi_preset else
+                "filename" if _doi_from_name else "PDF 本文")
+        st.markdown(
+            f"<small>📄 <code>{pdf_name_ai}</code> "
+            f"({len(pdf_bytes_ai):,} bytes) &nbsp;·&nbsp; "
+            f"📎 DOI: "
+            f"<a href='https://doi.org/{_doi_auto}' target='_blank'>"
+            f"<code>{_doi_auto}</code></a> "
+            f"<span style='color:#888'>({_src})</span></small>",
+            unsafe_allow_html=True,
         )
-        if _pdf_up is not None:
-            ss["paper_wpda_pdf_bytes"] = _pdf_up.getvalue()
-            ss["paper_wpda_pdf_name"] = _pdf_up.name
-            pdf_bytes_ai = _pdf_up.getvalue()
-            pdf_name_ai = _pdf_up.name
-        if pdf_bytes_ai:
-            st.caption(f"📄 `{pdf_name_ai}` ({len(pdf_bytes_ai):,} bytes)")
-        else:
-            st.caption("📄 PDF 未読込")
-
-    with step1b:
-        _doi_from_name = _extract_doi_from_text(pdf_name_ai)
-        _doi_from_pdf = (_extract_doi_from_pdf_bytes(pdf_bytes_ai)
-                          if pdf_bytes_ai else "")
-        _doi_guess = _doi_from_name or _doi_from_pdf
-        doi_input = st.text_input(
-            "DOI (任意)",
-            value=ss.get("_kmds_doi_override", _doi_guess),
-            key="_kmds_doi_override",
-            placeholder="10.1038/s41467-026-69799-x",
-            help=(f"推定: ファイル名=`{_doi_from_name or '-'}` / "
-                   f"PDF本文=`{_doi_from_pdf or '-'}`。  \n"
-                   "空欄でも PDF 本文だけで判定できます (CC BY/CC0 の "
-                   "明記が必要)。CrossRef で裏取りしたい場合は入力を。"),
+    elif pdf_bytes_ai:
+        st.markdown(
+            f"<small>📄 <code>{pdf_name_ai}</code> "
+            f"({len(pdf_bytes_ai):,} bytes) &nbsp;·&nbsp; "
+            f"⚠ DOI を PDF 本文から検出できず — ライセンスは PDF 本文のみで判定"
+            f"</small>",
+            unsafe_allow_html=True,
         )
-        _doi_for_auto = (doi_input or _doi_guess or "").strip()
-        # Unpaywall auto-fetch (DOI 判明時のみ表示)
-        if _doi_for_auto:
-            oa = _unpaywall_oa_pdf(_doi_for_auto)
-            _fetch_btn = st.button(
-                "⬇ Unpaywall から PDF 取得",
-                disabled=not oa.get("url_for_pdf") or bool(pdf_bytes_ai),
-                use_container_width=True,
-                help=("OA 版 PDF を publisher / repository から直接 DL"
-                      if oa.get("url_for_pdf")
-                      else f"Unpaywall: {oa.get('reason')} — 自動取得不可"),
-            )
-            if oa.get("url_for_pdf"):
-                st.caption(
-                    f"🟢 OA: {oa.get('host_type') or '?'} / "
-                    f"ver: `{oa.get('version') or '?'}` / "
-                    f"lic: `{oa.get('license') or '?'}`"
-                )
-            elif oa.get("landing_url"):
-                st.caption(f"🔗 [landing]({oa['landing_url']}) (手動 DL 要)")
-            else:
-                st.caption(f"⚪ {oa.get('reason', 'Unpaywall 情報無し')}")
+    elif _doi_auto:
+        # PDF 未投入だが Scopus から DOI プリセット済みのケース。
+        # DOI クリックで publisher サイトを開き、そこから PDF を DL する動線。
+        st.markdown(
+            f"<small>📎 DOI: "
+            f"<a href='https://doi.org/{_doi_auto}' target='_blank'>"
+            f"<code>{_doi_auto}</code></a> "
+            f"<span style='color:#888'>(Scopus)</span> &nbsp;·&nbsp; "
+            f"クリックでOriginal Paperを開いて PDF を DL</small>",
+            unsafe_allow_html=True,
+        )
+    else:
+        st.caption("PDF をドロップすると DOI 自動検出")
 
-            if _fetch_btn and oa.get("url_for_pdf"):
-                with st.spinner("DL 中…"):
-                    _pdf_bytes, _pdf_fname, _pdf_err = _download_pdf_bytes(
-                        oa["url_for_pdf"],
-                        referer=oa.get("landing_url") or "",
-                    )
-                if _pdf_err:
-                    st.error(f"❌ {_pdf_err}")
-                    _landing = oa.get("landing_url")
-                    if _landing and _landing != oa.get("url_for_pdf"):
-                        with st.spinner("landing 経由で再試行…"):
-                            _pdf_bytes, _pdf_fname, _pdf_err2 = (
-                                _download_pdf_bytes(_landing))
-                        if _pdf_err2:
-                            st.error(f"❌ 再試行失敗: {_pdf_err2}")
-                            st.markdown(f"🔗 手動 DL: [{_landing}]({_landing})")
-                        else:
-                            _pdf_err = ""
-                    elif _landing:
-                        st.markdown(f"🔗 手動 DL: [{_landing}]({_landing})")
-                if not _pdf_err and _pdf_bytes:
-                    ss["paper_wpda_pdf_bytes"] = _pdf_bytes
-                    ss["paper_wpda_pdf_name"] = _pdf_fname
-                    pdf_bytes_ai = _pdf_bytes
-                    pdf_name_ai = _pdf_fname
-                    st.success(
-                        f"✅ 取得: `{_pdf_fname}` ({len(_pdf_bytes):,} bytes)"
-                    )
-                    st.rerun()
-        else:
-            st.caption("💡 DOI 入力で Unpaywall 自動取得が使えます。")
-
-    # ─── Step 2: 自動判定 (OA + ライセンス + 実験論文) ──────────────
-    st.markdown("### 2️⃣ 自動判定")
+    # ─── Step 2: Auto Checks (Data type / OA / License) ──────────────
+    # Step 1 (PDF ドロップ) との間に大きな余白を入れて section 感を出す。
+    st.markdown("<div style='height:2rem'></div>", unsafe_allow_html=True)
+    st.markdown("### 2️⃣ Auto Checks")
 
     # Defaults so Step 3 can always read these variables, even when
     # the user hasn't filled in DOI / PDF yet.
@@ -5828,180 +5908,237 @@ def _ai_kmds_extraction_section(ss):
     experimental_ok = False
     _final_status = "unknown"
     _is_experimental = None
+    _has_input = bool(doi_input or pdf_bytes_ai)
 
-    if not doi_input and not pdf_bytes_ai:
-        st.info("PDF / DOI どちらかを入力すると判定が走ります。")
-    else:
-        step2a, step2b = st.columns(2, gap="large")
+    # OA + License judgments (computed first so Data type can gate on it).
+    crossref_info = (_crossref_license(doi_input) if doi_input
+                     else {"status": "unknown", "reason": "DOI 未指定",
+                           "publisher": "", "title": "",
+                           "license_url": None})
+    pdf_lic_info = (_pdf_license_from_bytes(pdf_bytes_ai)
+                    if pdf_bytes_ai
+                    else {"status": "unknown", "reason": "PDF 未読込",
+                          "matched": []})
+    reconciled = _reconcile_license(crossref_info, pdf_lic_info)
+    _final_status = reconciled["status"]
+    _reason = reconciled.get("reason", "")
+    _pub = reconciled.get("publisher", "")
+    _title = (reconciled.get("title") or "")[:80]
+    _lurl = reconciled.get("license_url")
+    license_ok = _has_input and _final_status in OA_FREE_STATUSES
+    _OA_NG = {"closed", "elsevier_tdm", "unknown", "error"}
+    _oa_ok = (_has_input and _final_status not in _OA_NG
+              and _final_status != "conflict")
 
-        # ── 2a. OA + ライセンス (ローカル + CrossRef のみ、LLM 不使用) ──
-        with step2a:
-            st.markdown("**🔐 OA / ライセンス**")
-            crossref_info = (_crossref_license(doi_input) if doi_input
-                             else {"status": "unknown",
-                                   "reason": "DOI 未指定",
-                                   "publisher": "", "title": "",
-                                   "license_url": None})
-            pdf_lic_info = (_pdf_license_from_bytes(pdf_bytes_ai)
-                            if pdf_bytes_ai
-                            else {"status": "unknown",
-                                  "reason": "PDF 未読込",
-                                  "matched": []})
-            reconciled = _reconcile_license(crossref_info, pdf_lic_info)
-            _final_status = reconciled["status"]
-            _reason = reconciled.get("reason", "")
-            _pub = reconciled.get("publisher", "")
-            _title = (reconciled.get("title") or "")[:80]
-            _lurl = reconciled.get("license_url")
+    # Data type (experimental) — only run if license passed.
+    exp_result = None
+    _exp_key_src = ""
+    exp_cache_key = ""
+    if license_ok:
+        _exp_key_src = doi_input or (
+            f"pdf:{hash(pdf_bytes_ai[:4096]) if pdf_bytes_ai else 'none'}")
+        exp_cache_key = f"_exp_judgment_{_exp_key_src}|{provider}|{model}"
+        exp_result = ss.get(exp_cache_key)
+        if exp_result is None:
+            with st.spinner("abstract を取得して判定中…"):
+                exp_result = is_experimental_paper(
+                    doi=doi_input, pdf_bytes=pdf_bytes_ai,
+                    api_key=api_key, provider=provider, model=model,
+                )
+            ss[exp_cache_key] = exp_result
+        _is_experimental = exp_result.get("is_experimental")
+        experimental_ok = bool(_is_experimental)
 
-            license_ok = _final_status in OA_FREE_STATUSES
+    # Audit logs (block events) — same as before, preserve behavior.
+    if _has_input and not license_ok and _final_status != "unknown":
+        _blk_key = f"{doi_input}|{_final_status}"
+        _blk_seen = ss.setdefault("_license_block_logged", set())
+        if _blk_key not in _blk_seen:
+            _blk_seen.add(_blk_key)
+            try:
+                import ald_db as _ald_log
+                _ald_log.log_action(
+                    _user_db_path(), user=_current_user(),
+                    action="license_blocked", doi=(doi_input or None),
+                    license_status=_final_status,
+                    details={"publisher": _pub, "title": _title,
+                             "crossref_status": reconciled.get("crossref_status"),
+                             "pdf_status": reconciled.get("pdf_status"),
+                             "reason": _reason},
+                )
+            except Exception:
+                pass
+    if exp_result is not None and not experimental_ok:
+        _nex_key = f"{doi_input}|non_experimental"
+        _nex_seen = ss.setdefault("_non_experimental_logged", set())
+        if _nex_key not in _nex_seen:
+            _nex_seen.add(_nex_key)
+            try:
+                import ald_db as _ald_log
+                _ald_log.log_action(
+                    _user_db_path(), user=_current_user(),
+                    action="non_experimental_blocked",
+                    doi=(doi_input or None),
+                    license_status=_final_status,
+                    details={
+                        "paper_type": exp_result.get("paper_type") or "",
+                        "method": exp_result.get("method") or "",
+                        "confidence": exp_result.get("confidence") or "",
+                        "cr_type": exp_result.get("cr_type") or "",
+                        "reason": exp_result.get("reason") or "",
+                    },
+                )
+            except Exception:
+                pass
+
+    # ── 3 column render: Data type / OA Check / License Check ──
+    _c_dtype, _c_oa, _c_lic = st.columns(3, gap="small")
+
+    # Data type
+    with _c_dtype:
+        st.markdown("**🧪 Data type**")
+        if not _has_input:
+            st.info(":material/hourglass_empty: Waiting for PDF / DOI")
+        elif not license_ok:
+            st.info(":material/lock: License check must pass first")
+        else:
+            _ptype = exp_result.get("paper_type") or ""
+            _conf = exp_result.get("confidence") or ""
+            _method = exp_result.get("method") or ""
+            _exp_reason = exp_result.get("reason") or ""
+            if experimental_ok:
+                st.success(
+                    f"✅ **Experimental** ({_ptype})  \n"
+                    f"method: `{_method}` / confidence: `{_conf}`  \n"
+                    f"{_exp_reason}"
+                )
+            else:
+                st.error(
+                    f"🚫 **Non-experimental** ({_ptype})  \n"
+                    f"method: `{_method}` / confidence: `{_conf}`  \n"
+                    f"{_exp_reason}"
+                )
+        with st.expander("📋 Details", expanded=False):
+            if exp_result is not None:
+                _cr_type = exp_result.get("cr_type") or ""
+                if _cr_type:
+                    st.markdown(f"**CrossRef type**: `{_cr_type}`")
+                if exp_result.get("abstract"):
+                    st.markdown("**Abstract** (CrossRef public metadata)")
+                    st.caption(
+                        exp_result["abstract"][:1200]
+                        + ("..." if len(exp_result["abstract"]) > 1200 else ""))
+                st.divider()
+            st.markdown(
+                "**Rules**\n\n"
+                "**① CrossRef type で早期除外**\n"
+                "- `review-article` / `book-chapter` → 非実験 (medium)\n\n"
+                "**② LLM 分類** (Claude / Gemini に abstract のみ送信、PDF 本文は送らない)\n"
+                "- paper_type ∈ {experimental, review, theory_simulation, methods, other}\n"
+                "- `experimental` のみ合格\n\n"
+                "**③ キーワードヒューリスティック** (abstract / PDF 先頭 3 頁)\n"
+                "- 実験: synthesi / XRD / TEM / SEM / Raman / XPS / anneal 等\n"
+                "- レビュー: review / overview / recent progress 等\n"
+                "- 理論: DFT / first-principles / VASP / simulation 等\n"
+                "- 実験 ≥2 かつ最多 → 実験、レビュー ≥2 かつ最多 → レビュー、"
+                "弱ければデフォルト通過\n\n"
+                "**優先順**: ①CrossRef type → ②LLM → ③ヒューリスティック"
+            )
+        # Re-judge button — only meaningful after a judgment ran.
+        if exp_result is not None:
+            _spc, _btn = st.columns([2, 1])
+            with _btn:
+                if st.button(
+                    "🔄 Re-judge", key=f"_exp_rerun_{_exp_key_src}",
+                    help="abstract / heuristic 再評価",
+                    use_container_width=True,
+                ):
+                    ss.pop(exp_cache_key, None)
+                    st.rerun()
+
+    # OA Check
+    with _c_oa:
+        st.markdown("**🌐 OA Check**")
+        if not _has_input:
+            st.info(":material/hourglass_empty: Waiting for PDF / DOI")
+        else:
+            if _oa_ok:
+                st.success(f"✅ **Open Access**  \n{crossref_info.get('reason', '')}")
+            elif _final_status == "conflict":
+                st.warning(f"⚠ **Metadata conflict**  \n{_reason}")
+            else:
+                st.error(
+                    f"🚫 **Non-OA** ({crossref_info.get('reason', '-')})  \n"
+                    "商用 LLM への送信をブロック"
+                )
+        with st.expander("📋 Details", expanded=False):
+            st.markdown(
+                "**Rules**\n\n"
+                "OA = CrossRef の license URL が存在、かつ "
+                "`closed` / `elsevier_tdm` / `unknown` / `error` 以外。  \n"
+                "PDF 本文スキャンと食い違う場合は `conflict` 扱い (ブロック)。\n\n"
+                "**PDF 本文未読込** → CrossRef 判定をそのまま採用  \n"
+                "**DOI 未指定** → PDF 本文のみで判定"
+            )
+
+    # License Check
+    with _c_lic:
+        st.markdown("**📜 License Check**")
+        if not _has_input:
+            st.info(":material/hourglass_empty: Waiting for PDF / DOI")
+        else:
             if license_ok:
                 st.success(
                     f"✅ **{crossref_info.get('reason', '')}**  \n"
                     f"{pdf_lic_info.get('reason', '')}"
                 )
             elif _final_status == "conflict":
-                st.error(
-                    f"⚠ **メタデータ不一致 — 抽出ブロック**\n\n{_reason}\n\n"
-                    "CrossRef と PDF 本文が食い違う場合、CrossRef 側の "
-                    "入力ミスか、著者版と出版版でライセンスが違う可能性が "
-                    "あります。別経路の OA 版 DOI で再試行してください。"
-                )
+                st.warning(f"⚠ **Conflict**  \n{_reason}")
             else:
-                _icon = ("🚫" if _final_status in ("closed", "elsevier_tdm")
-                         else "⚠️")
                 st.error(
-                    f"{_icon} **{crossref_info.get('reason', '')}**\n\n"
-                    + (f"PDF 本文: {pdf_lic_info.get('reason', '')}\n\n"
-                        if pdf_bytes_ai else "")
-                    + "**CC BY / CC0 以外は商用 LLM への送信をブロック。**  \n"
-                    + "- arXiv preprint があれば Scopus Filter から探せます  \n"
-                    + "- 別ソース (sciengine.com 等) の OA 版 DOI で再試行可"
+                    f"🚫 **{crossref_info.get('reason', '-')}**  \n"
+                    + (f"PDF body: {pdf_lic_info.get('reason', '')}  \n"
+                       if pdf_bytes_ai else "")
+                    + "CC BY / CC0 only"
                 )
-                # Log once per (doi, status) to keep the audit trail clean.
-                _blk_key = f"{doi_input}|{_final_status}"
-                _blk_seen = ss.setdefault("_license_block_logged", set())
-                if _blk_key not in _blk_seen:
-                    _blk_seen.add(_blk_key)
-                    try:
-                        import ald_db as _ald_log
-                        _ald_log.log_action(
-                            _user_db_path(), user=_current_user(),
-                            action="license_blocked",
-                            doi=(doi_input or None),
-                            license_status=_final_status,
-                            details={
-                                "publisher": _pub, "title": _title,
-                                "crossref_status": reconciled.get(
-                                    "crossref_status"),
-                                "pdf_status": reconciled.get("pdf_status"),
-                                "reason": _reason,
-                            },
-                        )
-                    except Exception:
-                        pass
-            if _pub or _title:
-                st.caption(
-                    (f"出版社: {_pub}" if _pub else "")
-                    + ("  /  " if _pub and _title else "")
-                    + (f"_{_title}..._" if _title else "")
-                )
+        with st.expander("📋 Details", expanded=False):
+            _meta_lines = []
+            if _pub:
+                _meta_lines.append(f"**Publisher**: {_pub}")
+            if _title:
+                _meta_lines.append(f"**Title**: _{_title}..._")
             if _lurl:
-                st.caption(f"License URL: {_lurl}")
+                _meta_lines.append(f"**License URL**: {_lurl}")
+            if _meta_lines:
+                st.markdown("  \n".join(_meta_lines))
             if pdf_lic_info.get("matched"):
-                with st.expander("PDF 本文で検出した表記"):
-                    for lbl, snip in pdf_lic_info["matched"]:
-                        st.caption(f"- `{lbl}` : {snip[:120]}")
+                st.markdown("**PDF body matches**")
+                for lbl, snip in pdf_lic_info["matched"]:
+                    st.caption(f"- `{lbl}` : {snip[:120]}")
+            if _meta_lines or pdf_lic_info.get("matched"):
+                st.divider()
+            st.markdown(
+                "**Rules**\n\n"
+                "**① CrossRef メタデータ** (`/works/{DOI}`)\n"
+                "- `creativecommons.org/licenses/by/{2.0|3.0|4.0}` → **CC BY** ✅\n"
+                "- `creativecommons.org/publicdomain/zero` → **CC0** ✅\n"
+                "- `by-nc[-sa|nd]` → **CC BY-NC** 🚫\n"
+                "- `by-sa` / `by-nd` → **CC BY-SA / BY-ND** 🚫\n"
+                "- `tdmrep-license` / `elsevier.com` → **Elsevier TDM** 🚫\n"
+                "- 情報無し → **unknown / closed** 🚫\n\n"
+                "**② PDF 本文スキャン** (PyMuPDF で先頭 2 ページ)\n"
+                "- `CC0 / public domain` → CC0\n"
+                "- `CC[-]?BY[-]?NC` → BY-NC\n"
+                "- `CC[-]?BY[-]?SA / share-alike` → BY-SA\n"
+                "- `CC[-]?BY[-]?ND / no derivatives` → BY-ND\n"
+                "- `CC[-]?BY` → CC BY\n"
+                "- `all rights reserved` → closed\n\n"
+                "**合格条件**: `cc_by` または `cc0` のみ"
+            )
 
-        # ── 2b. 実験論文判定 (OA 通過時のみ、LLM は abstract のみに送信) ──
-        with step2b:
-            st.markdown("**🧪 実験論文判定**")
-            if not license_ok:
-                st.caption("⬜ OA 判定を通過後に実行されます。")
-            else:
-                if not doi_input:
-                    st.caption("🔍 DOI 無しのため PDF 本文キーワードのみで判定")
-                # Cache key uses the DOI when present, else a short digest of
-                # the PDF bytes so re-uploads don't re-run the heuristic.
-                _exp_key_src = doi_input or (
-                    f"pdf:{hash(pdf_bytes_ai[:4096]) if pdf_bytes_ai else 'none'}")
-                exp_cache_key = f"_exp_judgment_{_exp_key_src}|{provider}|{model}"
-                exp_result = ss.get(exp_cache_key)
-                _re_btn = st.button(
-                    "🔄 再判定", key=f"_exp_rerun_{_exp_key_src}",
-                    help="abstract / heuristic 再評価", use_container_width=True,
-                )
-                if _re_btn:
-                    exp_result = None
-                if exp_result is None:
-                    with st.spinner("abstract を取得して判定中…"):
-                        exp_result = is_experimental_paper(
-                            doi=doi_input,
-                            pdf_bytes=pdf_bytes_ai,
-                            api_key=api_key,
-                            provider=provider,
-                            model=model,
-                        )
-                    ss[exp_cache_key] = exp_result
-
-                _is_experimental = exp_result.get("is_experimental")
-                experimental_ok = bool(_is_experimental)
-                _ptype = exp_result.get("paper_type") or ""
-                _conf = exp_result.get("confidence") or ""
-                _method = exp_result.get("method") or ""
-                _exp_reason = exp_result.get("reason") or ""
-                _cr_type = exp_result.get("cr_type") or ""
-
-                if experimental_ok:
-                    st.success(
-                        f"✅ **実験論文** ({_ptype})  \n"
-                        f"判定: `{_method}` / 確度: `{_conf}`  \n"
-                        f"{_exp_reason}"
-                    )
-                else:
-                    st.error(
-                        f"🚫 **非実験論文** ({_ptype})  \n"
-                        f"判定: `{_method}` / 確度: `{_conf}`  \n"
-                        f"{_exp_reason}\n\n"
-                        "実験データが含まれない論文はグラフ抽出対象外のため "
-                        "抽出をブロックします。"
-                    )
-                    # Log the non-experimental block once per DOI so the
-                    # audit trail can show why the extract button stayed
-                    # disabled.
-                    _nex_key = f"{doi_input}|non_experimental"
-                    _nex_seen = ss.setdefault(
-                        "_non_experimental_logged", set())
-                    if _nex_key not in _nex_seen:
-                        _nex_seen.add(_nex_key)
-                        try:
-                            import ald_db as _ald_log
-                            _ald_log.log_action(
-                                _user_db_path(), user=_current_user(),
-                                action="non_experimental_blocked",
-                                doi=(doi_input or None),
-                                license_status=_final_status,
-                                details={
-                                    "paper_type": _ptype,
-                                    "method": _method,
-                                    "confidence": _conf,
-                                    "cr_type": _cr_type,
-                                    "reason": _exp_reason,
-                                },
-                            )
-                        except Exception:
-                            pass
-                if _cr_type:
-                    st.caption(f"CrossRef type: `{_cr_type}`")
-                if exp_result.get("abstract"):
-                    with st.expander("Abstract (CrossRef 公開メタデータ)"):
-                        st.caption(exp_result["abstract"][:1200]
-                                   + ("..." if len(exp_result["abstract"]) > 1200
-                                      else ""))
-
-    # ─── Step 3: 抽出実行 ──────────────────────────────────
-    st.divider()
-    st.markdown("### 3️⃣ 抽出実行")
+    # ─── Step 3: Run Extraction ──────────────────────────────
+    st.markdown("<div style='height:2rem'></div>", unsafe_allow_html=True)
+    st.markdown("### 3️⃣ Run Extraction")
     _s3a, _s3b = st.columns([2, 1])
     with _s3a:
         st.caption(
@@ -6547,7 +6684,7 @@ def vlm_kmds_tab():
     # available in Advanced Tools → KMDS record viewer / editor.
     raw_json = ss.get("paper_claudeproj_json_text", "") or ""
     if raw_json.strip():
-        st.subheader("📄 論文レビュー")
+        st.subheader("📄 Paper Review")
         try:
             _kmds_review_render(json.loads(raw_json))
         except Exception as e:
@@ -6595,53 +6732,11 @@ def vlm_kmds_tab():
 
 
 def _render_scopus_harvest_queue():
-    """If the Scopus Filter page has pushed a batch here via
-    st.session_state["_harvest_queue"], show it at the top of the main
-    page so the curator can walk through the DOIs one by one. Clicking
-    "この論文で抽出" pre-fills the Claude + KMDS DOI field and nudges
-    the user to upload the matching PDF."""
-    queue = st.session_state.get("_harvest_queue") or []
-    if not queue:
-        return
-    with st.expander(
-        f"📂 Scopus から送られた {len(queue)} 論文 (CC BY フィルタ済み)",
-        expanded=True,
-    ):
-        st.caption(
-            "Scopus Filter タブで送った論文リストです。各行の "
-            "「この論文で抽出」を押すと **✨ Claude + KMDS** タブの DOI 欄に "
-            "自動セットされます。PDF は Paper → wpd-auto タブでアップロード "
-            "してください (Scopus CSV に PDF は含まれていないため)。"
-        )
-        for i, p in enumerate(queue):
-            c1, c2, c3 = st.columns([5, 1, 1])
-            with c1:
-                st.markdown(
-                    f"**{p.get('title') or '(無題)'}**  \n"
-                    f"<small>`{p.get('doi')}` · "
-                    f"{p.get('source') or '?'} · {p.get('year') or '?'} · "
-                    f"{p.get('category') or '?'} · "
-                    f"{p.get('license') or '?'}</small>",
-                    unsafe_allow_html=True,
-                )
-            with c2:
-                if st.button("この論文で抽出", key=f"_hvq_pick_{i}"):
-                    st.session_state["_kmds_doi_override"] = p["doi"]
-                    st.toast(
-                        f"DOI `{p['doi']}` を Claude + KMDS タブに "
-                        "プリセットしました。PDF をアップロードしてください。",
-                        icon="✅",
-                    )
-            with c3:
-                if st.button("キューから削除", key=f"_hvq_drop_{i}"):
-                    st.session_state["_harvest_queue"] = [
-                        q for j, q in enumerate(queue) if j != i
-                    ]
-                    st.rerun()
-        if st.button("🗑 キュー全削除", key="_hvq_clear_all"):
-            del st.session_state["_harvest_queue"]
-            st.rerun()
-    st.divider()
+    """No-op: the Scopus → Harvest queue banner was removed because the
+    single-paper handoff from Scopus Filter already pre-fills Step 1
+    directly. Showing the same 1-paper banner with an "抽出" button that
+    just re-presets the DOI was redundant."""
+    return
 
 
 def main():
@@ -6674,7 +6769,19 @@ def main():
       section.main > div.block-container {
         max-width: 100% !important;
         width: 100% !important;
-        padding: 0.6rem 1rem !important;
+        padding: 0.2rem 0.8rem !important;
+      }
+
+      /* Global vertical rhythm — tighten the stack gap everywhere.
+         Streamlit's default stVerticalBlock gap is ~1rem which wastes
+         half a screen on a page with many sections. */
+      [data-testid="stVerticalBlock"] {gap: 0.2rem !important;}
+      [data-testid="stHorizontalBlock"] {gap: 0.3rem !important;}
+      .element-container {margin-bottom: 0 !important; margin-top: 0 !important;}
+      /* Container border (st.container(border=True)) — default padding
+         is ~1rem which bloats row cards. */
+      [data-testid="stVerticalBlockBorderWrapper"] {
+        padding: 0.4rem 0.6rem !important;
       }
       /* Full width for the main content area next to the sidebar. */
       section[data-testid="stSidebar"] + section {width: 100% !important;}
@@ -6723,31 +6830,71 @@ def main():
         overflow-x: auto;  /* scroll INSIDE the table, not the whole page */
       }
 
-      div[data-testid="stExpander"] summary {padding: 0.25rem 0.5rem;}
-      h1 {font-size: 1.4rem !important; margin: 0.2rem 0 0.3rem 0 !important;}
-      h2 {font-size: 1.15rem !important; margin: 0.6rem 0 0.4rem !important;}
-      h3 {font-size: 1rem !important;    margin: 0.5rem 0 0.3rem !important;}
-      .stMarkdown p {margin-bottom: 0.3rem;}
+      div[data-testid="stExpander"] summary {padding: 0.15rem 0.4rem;}
+      h1 {font-size: 1.35rem !important; margin: 0 0 0.15rem 0 !important;}
+      h2 {font-size: 1.1rem !important; margin: 0.1rem 0 0.1rem !important;}
+      h3 {font-size: 1rem !important;    margin: 0.1rem 0 0.05rem !important;}
+      .stMarkdown p {margin-bottom: 0.1rem !important; margin-top: 0 !important;}
       [data-testid="stDownloadButton"] button {white-space: nowrap;}
 
-      /* Section separators: st.divider() gets a thicker, more visible
-         rule with breathing room on both sides so major sections
-         (Curves / Edit points / Downloads) don't visually collide. */
+      /* Divider — thinner + much tighter. Was 1.4rem top+bottom
+         which single-handedly added 45px of air per section. */
       hr, [data-testid="stDivider"] hr {
         border: 0 !important;
-        border-top: 2px solid #d0d4dc !important;
-        margin: 1.4rem 0 !important;
+        border-top: 1px solid #d0d4dc !important;
+        margin: 0.25rem 0 !important;
       }
-      /* Extra padding around subheaders (st.subheader) so each block
-         reads as its own thing, not a run-on list. */
-      h2 + div, h3 + div {padding-top: 0.15rem;}
+      /* Subheaders no longer need extra air now that gap is tightened. */
       [data-testid="stSubheader"] {
-        padding-top: 0.6rem !important;
-        margin-bottom: 0.4rem !important;
+        padding-top: 0 !important;
+        margin-bottom: 0.1rem !important;
       }
-      /* Expanders as sections — give them a bit more air. */
+      /* Info / success / error alert boxes — Streamlit's default is
+         1rem of padding which eats a lot of vertical space. */
+      [data-testid="stAlert"] {
+        padding: 0.4rem 0.6rem !important;
+        margin: 0.1rem 0 !important;
+      }
+      /* Alerts that sit side-by-side in a horizontal block (Step 2:
+         Data type / OA / License) must appear the same height so the
+         3-column row looks balanced. Fix the height outright and let
+         overflow scroll internally. We have to target both the outer
+         [data-testid="stAlert"] wrapper AND its immediate child div
+         (Streamlit renders the colored alert body inside a nested div
+         that sets its own min-height based on content). */
+      [data-testid="stHorizontalBlock"] {align-items: flex-start !important;}
+      [data-testid="stHorizontalBlock"] [data-testid="stAlert"],
+      [data-testid="stHorizontalBlock"] [data-testid="stAlert"] > div,
+      [data-testid="stHorizontalBlock"] [data-testid="stAlertContent"] {
+        height: 8rem !important;
+        min-height: 8rem !important;
+        max-height: 8rem !important;
+        box-sizing: border-box !important;
+        overflow-y: auto !important;
+      }
+      /* Expanders — less bottom margin so stacked sections don't drift. */
       div[data-testid="stExpander"] {
-        margin: 0.6rem 0 !important;
+        margin: 0.1rem 0 !important;
+      }
+      /* Captions below headers / fields — collapse the baseline air. */
+      [data-testid="stCaptionContainer"],
+      .stMarkdown small {margin: 0 !important;}
+      /* Buttons — default has 0.5rem top padding. Shrink the whole
+         button + its row margin. */
+      [data-testid="stButton"] button,
+      [data-testid="stLinkButton"] a {
+        padding: 0.25rem 0.6rem !important;
+        min-height: 2rem !important;
+      }
+      /* file_uploader area — remove extra vertical air that isn't the
+         drop zone itself. */
+      [data-testid="stFileUploader"] {margin: 0 !important;}
+      [data-testid="stFileUploader"] label {
+        margin-bottom: 0.1rem !important;
+      }
+      /* Form text input: shrink the label gap. */
+      [data-testid="stTextInput"] label {
+        margin-bottom: 0.1rem !important;
       }
     </style>
     """, unsafe_allow_html=True)
@@ -6769,7 +6916,7 @@ def main():
     (tab_vlm, tab_paper, tab_browser) = st.tabs([
         "✨ Claude + KMDS",
         "📄 Paper → wpd-auto",
-        "📊 データブラウザ",
+        "📊 Data Browser",
     ])
     with tab_vlm:
         vlm_kmds_tab()

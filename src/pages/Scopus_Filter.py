@@ -2,10 +2,90 @@
 from __future__ import annotations
 
 import io
+import json
+import os
 import re
 
 import pandas as pd
 import streamlit as st
+
+
+# Per-user persistence: save the uploaded CSV + license results to disk so
+# a page reload (or a fresh browser session) doesn't require re-uploading.
+# User name is the slug stored in session_state by the Harvest sidebar
+# ("_ald_user"), shared across pages via Streamlit's session_state.
+_PERSIST_DIR = os.path.expanduser("~/Documents/FigHarvest")
+
+def _current_user() -> str:
+    return st.session_state.get("_ald_user", "guest")
+
+def _persist_csv_path() -> str:
+    os.makedirs(_PERSIST_DIR, exist_ok=True)
+    return os.path.join(_PERSIST_DIR, f"{_current_user()}_scopus.csv")
+
+def _persist_meta_path() -> str:
+    os.makedirs(_PERSIST_DIR, exist_ok=True)
+    return os.path.join(_PERSIST_DIR,
+                         f"{_current_user()}_scopus_meta.json")
+
+def _save_persist(csv_bytes: bytes, csv_name: str,
+                   license_results: dict) -> None:
+    try:
+        with open(_persist_csv_path(), "wb") as f:
+            f.write(csv_bytes)
+        with open(_persist_meta_path(), "w", encoding="utf-8") as f:
+            json.dump({"name": csv_name,
+                        "license_results": license_results},
+                      f, ensure_ascii=False)
+    except Exception as e:
+        # Persistence failure shouldn't kill the UI.
+        st.session_state["_scopus_persist_error"] = str(e)
+
+def _load_persist() -> tuple[bytes, str, dict]:
+    """Return (csv_bytes, csv_name, license_results) or (b'', '', {})."""
+    try:
+        if not (os.path.exists(_persist_csv_path())
+                and os.path.exists(_persist_meta_path())):
+            return b"", "", {}
+        with open(_persist_csv_path(), "rb") as f:
+            _b = f.read()
+        with open(_persist_meta_path(), "r", encoding="utf-8") as f:
+            _m = json.load(f)
+        return _b, _m.get("name", ""), _m.get("license_results") or {}
+    except Exception:
+        return b"", "", {}
+
+def _clear_persist() -> None:
+    for p in (_persist_csv_path(), _persist_meta_path()):
+        try:
+            if os.path.exists(p):
+                os.remove(p)
+        except Exception:
+            pass
+
+
+# Match Harvest Step 1 の file_uploader ドロップゾーンと同じオレンジ太枠。
+# ページごとに CSS が独立するため Scopus Filter 側でも同じブロックを注入。
+st.markdown("""
+<style>
+  [data-testid="stFileUploaderDropzone"] {
+    border: 2px dashed #ff6f00 !important;
+    background: #fff8e1 !important;
+    min-height: 140px !important;
+  }
+  [data-testid="stFileUploaderDropzone"]:hover {
+    background: #ffecb3 !important;
+    border-color: #e65100 !important;
+  }
+  [data-testid="stFileUploaderDropzoneInstructions"] span,
+  [data-testid="stFileUploaderDropzoneInstructions"] small {
+    color: #bf360c !important;
+  }
+  [data-testid="stFileUploaderDropzoneInstructions"] span {
+    font-weight: 700 !important;
+  }
+</style>
+""", unsafe_allow_html=True)
 
 DEFAULT_COMP_PATTERNS = [
     r"\bDFT\b",
@@ -186,13 +266,74 @@ with st.sidebar:
         st.session_state.exp_patterns_text = "\n".join(DEFAULT_EXP_PATTERNS)
         st.rerun()
 
-uploaded = st.file_uploader(
-    "Drop a Scopus CSV",
-    type=["csv"],
-    help="A Scopus export (Export > CSV) that includes the Abstract column.",
-)
+# Per-user persistence:
+# 1) 初期ロード時、session_state が空なら ~/Documents/FigHarvest/{user}_scopus.csv
+#    から CSV + license 結果を復元 (アプリ再起動後でも前回状態を維持)。
+# 2) 新しい CSV アップロード / クリア時は disk にも反映。
+_csv_bytes = st.session_state.get("_scopus_csv_bytes")
+_csv_name = st.session_state.get("_scopus_csv_name", "")
+if not _csv_bytes:
+    _b, _n, _lr = _load_persist()
+    if _b:
+        st.session_state["_scopus_csv_bytes"] = _b
+        st.session_state["_scopus_csv_name"] = _n
+        if _lr:
+            st.session_state["_scopus_license_results"] = _lr
+        _csv_bytes = _b
+        _csv_name = _n
 
-if uploaded is None:
+with st.expander(
+    (f":material/upload_file: アップロード済: `{_csv_name}` "
+     "(別の CSV に差し替えるにはここを展開)" if _csv_bytes
+     else ":material/upload_file: Scopus CSV をアップロード"),
+    expanded=not _csv_bytes,
+):
+    uploaded = st.file_uploader(
+        "Drop a Scopus CSV",
+        type=["csv"],
+        key="_scopus_csv_uploader",
+        help="A Scopus export (Export > CSV) that includes the Abstract column. "
+             "アップロードした CSV はユーザーごとに保存され、次回アプリを "
+             "開いたときに自動で復元されます。",
+    )
+    if uploaded is not None:
+        _new_bytes = uploaded.getvalue()
+        if _new_bytes != _csv_bytes:
+            # New CSV uploaded — reset downstream state (license results,
+            # pagination, extraction PDFs cached per row) so stale data
+            # from the previous CSV doesn't leak into the new list.
+            st.session_state["_scopus_csv_bytes"] = _new_bytes
+            st.session_state["_scopus_csv_name"] = uploaded.name
+            for k in list(st.session_state.keys()):
+                if k.startswith(("_sc_pdf_bytes_", "_sc_pdf_name_",
+                                  "_sc_open_", "_sc_toggle_",
+                                  "_sc_oadl_", "_sc_extract_")):
+                    del st.session_state[k]
+            st.session_state.pop("_scopus_license_results", None)
+            st.session_state.pop("_scopus_license_excluded", None)
+            st.session_state.pop("_scopus_arxiv_results", None)
+            st.session_state.pop("_scopus_filter_sig", None)
+            st.session_state.pop("_scopus_page", None)
+            _save_persist(_new_bytes, uploaded.name, {})
+            _csv_bytes = _new_bytes
+            _csv_name = uploaded.name
+            st.rerun()
+    if _csv_bytes and st.button(
+        ":material/delete: CSV をクリアしてやり直す",
+        key="_scopus_csv_clear",
+        type="secondary",
+    ):
+        st.session_state.pop("_scopus_csv_bytes", None)
+        st.session_state.pop("_scopus_csv_name", None)
+        st.session_state.pop("_scopus_license_results", None)
+        st.session_state.pop("_scopus_license_excluded", None)
+        st.session_state.pop("_scopus_arxiv_results", None)
+        st.session_state.pop("_scopus_filter_sig", None)
+        st.session_state.pop("_scopus_page", None)
+        _clear_persist()
+        st.rerun()
+
+if not _csv_bytes:
     st.info(
         "Export from Scopus via **Export > CSV** with **Abstract & keywords** included, then upload the file here.",
         icon=":material/upload_file:",
@@ -202,80 +343,51 @@ if uploaded is None:
 comp_patterns = _patterns_from_text(st.session_state.comp_patterns_text)
 exp_patterns = _patterns_from_text(st.session_state.exp_patterns_text)
 
-df, error = classify_csv(uploaded.getvalue(), comp_patterns, exp_patterns)
+df, error = classify_csv(_csv_bytes, comp_patterns, exp_patterns)
 if error:
     st.error(error, icon=":material/error:")
     st.stop()
 
 total = len(df)
 counts = df["category"].value_counts().to_dict()
+_n_experimental = int(counts.get("experimental", 0)) + int(counts.get("mixed", 0))
 
-m1, m2, m3, m4, m5 = st.columns(5)
-m1.metric("total", total)
-m2.metric(":material/science: experimental", int(counts.get("experimental", 0)))
-m3.metric(":material/sync_alt: mixed", int(counts.get("mixed", 0)))
-m4.metric(":material/calculate: computational", int(counts.get("computational", 0)))
-m5.metric(":material/help: unclear", int(counts.get("unclear", 0)))
+# カテゴリ絞り込みは固定 (experimental + mixed のみ)。
+# curator が実験論文以外を抽出することは無く、ピルで切り替える意味が無いため
+# 選択 UI は廃止。computational / unclear は silent に除外。
+categories = ["experimental", "mixed"]
+filtered = df[df["category"].isin(categories)]
 
-st.divider()
-
-categories = st.pills(
-    "Categories to show",
-    ["experimental", "mixed", "computational", "unclear"],
-    selection_mode="multi",
-    default=["experimental", "mixed"],
-)
-filtered = df[df["category"].isin(categories)] if categories else df.iloc[0:0]
-
-# ── CrossRef license filter ─────────────────────────────────────────
-# Pull each row's DOI through license_utils._crossref_license (24h cached)
-# so the user can restrict the display to Open Access papers — the common
-# case is "CC BY 4.0 only" for downstream use in a commercial LLM pipeline.
-st.divider()
-st.subheader(":material/verified: ライセンスでさらに絞る")
-st.caption(
-    "CrossRef API で各論文のライセンスを取得し、Open Access / CC BY 4.0 "
-    "等で絞り込みます。初回は 1 論文あたり約 0.3 秒かかります "
-    "(その後は 24 時間キャッシュ)。"
-)
-
-if "DOI" not in filtered.columns:
-    st.info("Scopus CSV に **DOI** 列がありません。CrossRef 問い合わせはスキップ。")
-else:
-    _lic_col1, _lic_col2 = st.columns([1, 3])
-    with _lic_col1:
-        _fetch_lic = st.button(
-            ":material/download: ライセンス情報取得",
-            type="primary",
-            use_container_width=True,
-            help="フィルタ済みの全論文 (DOI 持ち) について CrossRef を問い合わせます。",
-        )
-    with _lic_col2:
-        st.caption(
-            f"対象: **{filtered['DOI'].notna().sum()}** 論文 "
-            f"(フィルタ後, DOI 無しは除外)"
-        )
-
-    if _fetch_lic:
-        # Lazy import so the page loads fast when the user doesn't click.
+# ── CrossRef license 自動取得 + CC BY/CC0 自動フィルタ ────────────
+# ボタン無し: CSV アップ時に未取得分だけ自動で CrossRef を叩いて
+# license status を解決し、CC BY/CC0 のみ残す。1 論文 ~0.3s + 24h
+# キャッシュなので 2 回目以降は瞬時。
+_n_before_lic = len(filtered)
+if "DOI" in filtered.columns and filtered["DOI"].notna().sum() > 0:
+    _lic_results = st.session_state.get("_scopus_license_results", {})
+    _dois_all = [str(d).strip() for d in filtered["DOI"].tolist()
+                 if d and str(d).lower() != "nan"]
+    _missing = [d for d in _dois_all if d not in _lic_results]
+    if _missing:
         import sys, os
         sys.path.insert(0, os.path.dirname(os.path.dirname(
             os.path.abspath(__file__))))
         from license_utils import _crossref_license as _lic_fn
-        dois = [d for d in filtered["DOI"].astype(str).tolist() if d and d != "nan"]
-        prog = st.progress(0.0, text=f"CrossRef 問い合わせ中 (0/{len(dois)})…")
-        results = {}
-        for i, d in enumerate(dois, 1):
-            results[d] = _lic_fn(d.strip())
-            prog.progress(i / len(dois),
-                           text=f"CrossRef 問い合わせ中 ({i}/{len(dois)})…")
+        prog = st.progress(
+            0.0,
+            text=f"CrossRef 問い合わせ中 (0/{len(_missing)})…")
+        for i, d in enumerate(_missing, 1):
+            _lic_results[d] = _lic_fn(d)
+            prog.progress(i / len(_missing),
+                          text=f"CrossRef 問い合わせ中 "
+                               f"({i}/{len(_missing)})…")
         prog.empty()
-        st.session_state["_scopus_license_results"] = results
-        st.success(f"✅ {len(results)} 論文のライセンス情報を取得")
+        st.session_state["_scopus_license_results"] = _lic_results
+        # 新しく取得した license 結果を disk にも反映 (次回アプリ起動時に
+        # CrossRef 再問い合わせしなくて済む)。
+        _save_persist(_csv_bytes, _csv_name, _lic_results)
 
-    _lic_results = st.session_state.get("_scopus_license_results", {})
     if _lic_results:
-        # Tag each row with its license status / human-readable reason.
         def _lic_status(doi):
             info = _lic_results.get(str(doi).strip() if doi else "")
             return info["status"] if info else None
@@ -293,93 +405,278 @@ else:
         filtered["license"] = filtered["DOI"].apply(_lic_reason)
         filtered["license_ver"] = filtered["DOI"].apply(_lic_version)
 
-        # Summary metrics
-        _lic_counts = filtered["license_status"].value_counts(dropna=False).to_dict()
-        lm1, lm2, lm3, lm4, lm5, lm6 = st.columns(6)
-        lm1.metric("CC BY", int(_lic_counts.get("cc_by", 0)))
-        lm2.metric("CC0", int(_lic_counts.get("cc0", 0)))
-        lm3.metric("CC BY-NC*", int(_lic_counts.get("oa_restricted", 0)))
-        lm4.metric("CC BY-SA/ND", int(_lic_counts.get("oa_other", 0)))
-        lm5.metric("Elsevier TDM", int(_lic_counts.get("elsevier_tdm", 0)))
-        lm6.metric("Closed/他", int(_lic_counts.get("closed", 0))
-                   + int(_lic_counts.get("unknown", 0))
-                   + int(_lic_counts.get("error", 0))
-                   + int(_lic_counts.get(None, 0)))
-
-        _lic_opts = st.pills(
-            "License を絞る",
-            ["CC BY", "CC0 / Public Domain",
-             "CC BY-SA/ND", "CC BY-NC*", "Elsevier TDM", "closed/unknown"],
-            selection_mode="multi",
-            default=["CC BY", "CC0 / Public Domain"],
-            help="CC BY は 2.0/3.0/4.0 全バージョンを含む (core permissions は同じ)。",
-        )
-        if _lic_opts:
-            _mask = pd.Series(False, index=filtered.index)
-            if "CC BY" in _lic_opts:
-                _mask |= (filtered["license_status"] == "cc_by")
-            if "CC0 / Public Domain" in _lic_opts:
-                _mask |= (filtered["license_status"] == "cc0")
-            if "CC BY-SA/ND" in _lic_opts:
-                _mask |= (filtered["license_status"] == "oa_other")
-            if "CC BY-NC*" in _lic_opts:
-                _mask |= (filtered["license_status"] == "oa_restricted")
-            if "Elsevier TDM" in _lic_opts:
-                _mask |= (filtered["license_status"] == "elsevier_tdm")
-            if "closed/unknown" in _lic_opts:
-                _mask |= filtered["license_status"].isin(
-                    ["closed", "unknown", "error"]) | filtered["license_status"].isna()
-            # Keep a snapshot of the rows the license pills kicked out so
-            # the arXiv lookup below can offer a preprint route for them
-            # (same work, different venue, Green OA copy).
-            _excluded = filtered[~_mask].copy()
-            filtered = filtered[_mask]
-        else:
-            _excluded = filtered.copy()
-            filtered = filtered.iloc[0:0]
+        _mask = filtered["license_status"].isin(["cc_by", "cc0"])
+        _excluded = filtered[~_mask].copy()
+        filtered = filtered[_mask]
         st.session_state["_scopus_license_excluded"] = _excluded
 
-st.write(f"Showing **{len(filtered)}** of **{total}** papers")
-
-preferred_order = [
-    "category", "license", "license_ver", "comp_hits", "exp_hits", "comp_matched",
-    "Title", "Year", "Source title", "Authors", "DOI", "Abstract",
-    "Author Keywords", "Index Keywords",
-]
-ordered_cols = [c for c in preferred_order if c in filtered.columns]
-ordered_cols += [c for c in filtered.columns if c not in ordered_cols
-                  and c != "license_status"]  # internal, don't display
-
-column_config: dict[str, object] = {
-    "category": st.column_config.TextColumn("category", width="small"),
-    "license": st.column_config.TextColumn("license", width="small"),
-    "license_ver": st.column_config.TextColumn("ver", width="small"),
-    "comp_hits": st.column_config.NumberColumn("comp", width="small"),
-    "exp_hits": st.column_config.NumberColumn("exp", width="small"),
-    "comp_matched": st.column_config.TextColumn("matched patterns", width="medium"),
-    "Title": st.column_config.TextColumn("Title", width="large"),
-    "Abstract": st.column_config.TextColumn("Abstract", width="large"),
-}
-if "DOI" in filtered.columns:
-    column_config["DOI"] = st.column_config.LinkColumn(
-        "DOI",
-        display_text=r"https?://(?:dx\.)?doi\.org/(.+)",
-        help="Opens doi.org in a new tab",
-    )
-    display_df = filtered.copy()
-    display_df["DOI"] = display_df["DOI"].apply(
-        lambda v: f"https://doi.org/{v}" if v and not v.startswith("http") else v
-    )
-else:
-    display_df = filtered
-
-st.dataframe(
-    display_df[ordered_cols],
-    use_container_width=True,
-    height=600,
-    hide_index=True,
-    column_config=column_config,
+# ── 論文一覧 (カード行) ────────────────────────────────────────
+# CSV アップ直下に即表示。件数表示はヘッダに小さく埋め込むだけ。
+st.markdown(
+    f"<div style='margin-top:0.3rem'><b>Paper List</b> "
+    f"<small style='color:#888'>{len(filtered)} 件 "
+    f"(実験 {_n_experimental} / 全 {total} 件中)</small></div>",
+    unsafe_allow_html=True,
 )
+
+# License → pill (background, foreground). cc_by / cc0 are the only
+# commercial-LLM-safe licenses; everything else must be visually
+# distinct so the curator can't miss it on a scan.
+_LIC_PILL = {
+    "cc_by":        ("CC BY",         "#1b5e20", "#c8e6c9"),
+    "cc0":          ("CC0",           "#0d47a1", "#bbdefb"),
+    "oa_other":     ("CC BY-SA/ND",   "#e65100", "#ffe0b2"),
+    "oa_restricted":("CC BY-NC*",     "#b71c1c", "#ffcdd2"),
+    "elsevier_tdm": ("Elsevier TDM",  "#4a148c", "#e1bee7"),
+    "closed":       ("closed",        "#424242", "#eeeeee"),
+    "unknown":      ("unknown",       "#616161", "#f5f5f5"),
+    "error":        ("err",           "#b71c1c", "#ffcdd2"),
+}
+_CAT_PILL = {
+    "experimental":  ("experimental",  "#004d40", "#b2dfdb"),
+    "mixed":         ("mixed",         "#311b92", "#d1c4e9"),
+    "computational": ("computational", "#3e2723", "#d7ccc8"),
+    "unclear":       ("unclear",       "#616161", "#eeeeee"),
+}
+
+def _pill(label: str, fg: str, bg: str) -> str:
+    return (f"<span style='display:inline-block;padding:2px 10px;"
+            f"border-radius:12px;background:{bg};color:{fg};"
+            f"font-size:0.75rem;font-weight:600;margin-right:6px;"
+            f"line-height:1.6'>{label}</span>")
+
+# Pagination — 30 / page keeps scroll shallow, and st.rerun on page
+# change is cheap since filtering is already cached.
+PAGE_SIZE = 30
+_ss = st.session_state
+_filter_sig = (
+    len(filtered),
+    str(filtered["DOI"].iloc[0]) if len(filtered) and "DOI" in filtered.columns else "",
+    str(filtered.get("license_status", pd.Series(dtype=str)).value_counts().to_dict()),
+)
+if _ss.get("_scopus_filter_sig") != _filter_sig:
+    _ss["_scopus_filter_sig"] = _filter_sig
+    _ss["_scopus_page"] = 0
+_page = int(_ss.get("_scopus_page", 0))
+_n_pages = max(1, (len(filtered) + PAGE_SIZE - 1) // PAGE_SIZE)
+_page = min(_page, _n_pages - 1)
+
+if len(filtered) > PAGE_SIZE:
+    _pc1, _pc2, _pc3 = st.columns([1, 3, 1])
+    with _pc1:
+        if st.button(":material/chevron_left: 前", key="_scopus_prev",
+                     disabled=(_page == 0), use_container_width=True):
+            _ss["_scopus_page"] = max(0, _page - 1)
+            st.rerun()
+    with _pc2:
+        _start = _page * PAGE_SIZE + 1
+        _end = min((_page + 1) * PAGE_SIZE, len(filtered))
+        st.markdown(
+            f"<div style='text-align:center;padding-top:6px'>"
+            f"Page <b>{_page+1}</b> / {_n_pages} &nbsp; "
+            f"<small>({_start}–{_end} 件)</small></div>",
+            unsafe_allow_html=True,
+        )
+    with _pc3:
+        if st.button("次 :material/chevron_right:", key="_scopus_next",
+                     disabled=(_page >= _n_pages - 1), use_container_width=True):
+            _ss["_scopus_page"] = min(_n_pages - 1, _page + 1)
+            st.rerun()
+
+_page_rows = filtered.iloc[_page * PAGE_SIZE:(_page + 1) * PAGE_SIZE]
+
+for _idx, row in _page_rows.iterrows():
+    _doi_raw = str(row.get("DOI", "") or "").strip()
+    if _doi_raw.lower() == "nan":
+        _doi_raw = ""
+    _doi_bare = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", _doi_raw, flags=re.I)
+    _doi_url = f"https://doi.org/{_doi_bare}" if _doi_bare else ""
+
+    _lic_status = str(row.get("license_status", "") or "")
+    _lic_text = str(row.get("license", "") or "")
+    _lic_ver = str(row.get("license_ver", "") or "")
+    _cat = str(row.get("category", "") or "")
+    _title = str(row.get("Title", "") or "") or "(無題)"
+    _authors = str(row.get("Authors", "") or "")
+    _source = str(row.get("Source title", "") or "")
+    _year = str(row.get("Year", "") or "")
+    _abstract = str(row.get("Abstract", "") or "")
+
+    # Commercial-LLM safe license gate. See project memory:
+    # "OA だから OK" は NG、CC BY / CC0 のみ商用 AI 投入可。
+    _is_extractable = _lic_status in ("cc_by", "cc0")
+
+    with st.container(border=True):
+        _info, _acts = st.columns([5, 2])
+        with _info:
+            # pills → 改行 → タイトル → 改行 → メタ の 3 段構成。
+            # Pills と タイトルを同じ行に並べると長タイトルで折り返して
+            # pill の視認性が下がるので分ける。
+            _pills_html = ""
+            if _lic_status and _lic_status in _LIC_PILL:
+                _lbl, _fg, _bg = _LIC_PILL[_lic_status]
+                if _lic_status == "cc_by" and _lic_ver:
+                    _lbl = f"CC BY {_lic_ver}"
+                _pills_html += _pill(_lbl, _fg, _bg)
+            if _cat and _cat in _CAT_PILL:
+                _lbl, _fg, _bg = _CAT_PILL[_cat]
+                _pills_html += _pill(_lbl, _fg, _bg)
+            _meta = []
+            if _authors:
+                _meta.append(_authors[:140])
+            if _source:
+                _meta.append(f"<i>{_source}</i>")
+            if _year:
+                _meta.append(_year)
+            if _doi_bare:
+                _meta.append(f"<code>{_doi_bare}</code>")
+            _meta_html = (f"<br><small style='color:#666'>"
+                          f"{' · '.join(_meta)}</small>") if _meta else ""
+            _pills_block = (f"{_pills_html}<br>" if _pills_html else "")
+            st.markdown(
+                f"{_pills_block}"
+                f"<span style='font-weight:600;line-height:1.3'>{_title}</span>"
+                f"{_meta_html}",
+                unsafe_allow_html=True,
+            )
+
+        with _acts:
+            # 🌐 Original Paper / 🗂 抽出 / ▽ 詳細 の 3 ボタン横並び
+            _b1, _b2, _b3 = st.columns(3)
+            with _b1:
+                if _doi_url:
+                    st.link_button(":material/open_in_new: Original Paper", _doi_url,
+                                   use_container_width=True,
+                                   help="doi.org を新タブで開く")
+                else:
+                    st.button(":material/open_in_new: Original Paper",
+                              key=f"_sc_nodoi_{_idx}",
+                              disabled=True, use_container_width=True)
+            with _b2:
+                if st.button(":material/check_circle: Select",
+                             key=f"_sc_extract_{_idx}",
+                             disabled=(not _doi_bare or not _is_extractable),
+                             use_container_width=True,
+                             type=("primary" if _is_extractable
+                                   else "secondary"),
+                             help=("この論文を Harvest で開く "
+                                   "(DOI プリセット済の Step 1 が表示されます)。"
+                                   "PDF はOriginal Paperから DL して "
+                                   "Step 1 のドロップゾーンへ。"
+                                   if _is_extractable else
+                                   "CC BY / CC0 以外は商用 LLM へ投入不可")):
+                    _p = {
+                        "doi": _doi_bare,
+                        "title": _title[:200],
+                        "authors": _authors[:300],
+                        "year": row.get("Year"),
+                        "source": _source[:100],
+                        "category": _cat,
+                        "license": _lic_text,
+                        "license_status": _lic_status,
+                    }
+                    _ss["_harvest_queue"] = [_p]
+                    _ss["_kmds_doi_override"] = _doi_bare
+                    # Clear the uploader state so the user lands on a clean
+                    # Step 1 with the preset DOI but no stale PDF from a
+                    # previous paper still sitting in the uploader widget.
+                    _ss.pop("_kmds_pdf_up_ai", None)
+                    _ss.pop("paper_wpda_pdf_bytes", None)
+                    _ss.pop("paper_wpda_pdf_name", None)
+
+                    _hv_page = _ss.get("_nav_harvest")
+                    if _hv_page is not None:
+                        try:
+                            st.switch_page(_hv_page)
+                        except Exception:
+                            st.toast("Harvest を左サイドバーから開いてください",
+                                     icon="🗂")
+                    else:
+                        st.toast("Harvest を左サイドバーから開いてください",
+                                 icon="🗂")
+            with _b3:
+                _open_key = f"_sc_open_{_idx}"
+                _is_open = _ss.get(_open_key, False)
+                if st.button(
+                    (":material/expand_less: Close" if _is_open
+                     else ":material/expand_more: Details"),
+                    key=f"_sc_toggle_{_idx}",
+                    use_container_width=True,
+                ):
+                    _ss[_open_key] = not _is_open
+                    st.rerun()
+
+        # インライン詳細
+        if _ss.get(f"_sc_open_{_idx}"):
+            st.markdown("---")
+            if _abstract:
+                st.markdown("**Abstract**")
+                st.markdown(_abstract)
+            _ak = str(row.get("Author Keywords", "") or "")
+            _ik = str(row.get("Index Keywords", "") or "")
+            if _ak:
+                st.markdown(f"**Author Keywords** · <small>{_ak}</small>",
+                            unsafe_allow_html=True)
+            if _ik:
+                st.markdown(f"**Index Keywords** · <small>{_ik}</small>",
+                            unsafe_allow_html=True)
+            _crinfo = _ss.get("_scopus_license_results", {}).get(_doi_bare)
+            if _crinfo:
+                with st.expander("CrossRef license (raw)", expanded=False):
+                    st.json(_crinfo)
+            _ch = str(row.get("comp_hits", "") or "")
+            _eh = str(row.get("exp_hits", "") or "")
+            _cm = str(row.get("comp_matched", "") or "")
+            if _ch or _eh:
+                st.caption(f"classifier hits — exp: {_eh}, comp: {_ch}"
+                           + (f"  ·  matched: `{_cm}`" if _cm else ""))
+
+# ── 生 table 表示 (旧 UI) ─────────────────────────────────────
+# Kept as a fallback for sort / column-filter / copy-paste workflows
+# that cards don't support. Collapsed by default.
+with st.expander(":material/table_chart: 生テーブル (dataframe view)",
+                 expanded=False):
+    preferred_order = [
+        "category", "license", "license_ver", "comp_hits", "exp_hits",
+        "comp_matched", "Title", "Year", "Source title", "Authors",
+        "DOI", "Abstract", "Author Keywords", "Index Keywords",
+    ]
+    ordered_cols = [c for c in preferred_order if c in filtered.columns]
+    ordered_cols += [c for c in filtered.columns if c not in ordered_cols
+                      and c != "license_status"]
+
+    column_config: dict[str, object] = {
+        "category": st.column_config.TextColumn("category", width="small"),
+        "license": st.column_config.TextColumn("license", width="small"),
+        "license_ver": st.column_config.TextColumn("ver", width="small"),
+        "comp_hits": st.column_config.NumberColumn("comp", width="small"),
+        "exp_hits": st.column_config.NumberColumn("exp", width="small"),
+        "comp_matched": st.column_config.TextColumn("matched patterns",
+                                                     width="medium"),
+        "Title": st.column_config.TextColumn("Title", width="large"),
+        "Abstract": st.column_config.TextColumn("Abstract", width="large"),
+    }
+    if "DOI" in filtered.columns:
+        column_config["DOI"] = st.column_config.LinkColumn(
+            "DOI",
+            display_text=r"https?://(?:dx\.)?doi\.org/(.+)",
+            help="Opens doi.org in a new tab",
+        )
+        display_df = filtered.copy()
+        display_df["DOI"] = display_df["DOI"].apply(
+            lambda v: f"https://doi.org/{v}"
+                      if v and not v.startswith("http") else v
+        )
+    else:
+        display_df = filtered
+
+    st.dataframe(
+        display_df[ordered_cols],
+        use_container_width=True,
+        height=600,
+        hide_index=True,
+        column_config=column_config,
+    )
 
 # ── arXiv fallback for license-excluded papers ───────────────────────
 # Papers kicked out by the license pills (CC BY-NC*, closed, …) may
@@ -533,63 +830,13 @@ if _excluded_df is not None and len(_excluded_df) > 0 \
             mime="text/csv",
         )
 
-_dl_col, _hv_col = st.columns(2)
-
+# フィルタ後の CSV ダウンロードのみ。「全件 Harvest に送る」バッチ送信は
+# 廃止: 行ごとの 🗂 抽出 ボタンで 1 件ずつ Harvest に飛ぶ方が直感的で、
+# Harvest 側のキュー表示も不要になった。
 csv_bytes = filtered.to_csv(index=False).encode("utf-8-sig")
-with _dl_col:
-    st.download_button(
-        ":material/download: Download filtered CSV",
-        data=csv_bytes,
-        file_name="scopus_classified.csv",
-        mime="text/csv",
-        use_container_width=True,
-    )
-
-# ── Send filtered list to FigHarvest main page ────────────────────
-# Stores the current filtered rows in st.session_state so the main
-# Harvest page can show "Scopus から N 論文" queue and the curator can
-# process them one by one (uploading the PDF themselves, since Scopus
-# doesn't include full-text).
-with _hv_col:
-    _hv_disabled = ("DOI" not in filtered.columns
-                    or filtered["DOI"].notna().sum() == 0)
-    if st.button(
-        f":material/local_florist: この {len(filtered)} 論文を FigHarvest に送る",
-        type="primary",
-        use_container_width=True,
-        disabled=_hv_disabled,
-        help="フィルタ後の論文リストを Harvest メインページのキューに追加。"
-             "各論文は Claude + KMDS タブで DOI プリセット状態になり、"
-             "PDF をアップロードするだけで抽出開始できます。",
-    ):
-        queue = []
-        for _, row in filtered.iterrows():
-            _doi = str(row.get("DOI", "") or "").strip()
-            if not _doi or _doi.lower() == "nan":
-                continue
-            queue.append({
-                "doi": _doi,
-                "title": str(row.get("Title", "") or "")[:200],
-                "year": row.get("Year"),
-                "source": str(row.get("Source title", "") or "")[:100],
-                "category": str(row.get("category", "") or ""),
-                "license": str(row.get("license", "") or ""),
-                "license_status": str(row.get("license_status", "") or ""),
-            })
-        st.session_state["_harvest_queue"] = queue
-        st.success(
-            f"✅ {len(queue)} 論文を FigHarvest キューに追加しました。"
-            "  左サイドバーで **FigHarvest** ページに切り替えてください。"
-        )
-        # The FigHarvest page is a callable in the st.navigation() setup,
-        # so switch_page needs the Page object (stashed in session_state by
-        # the entry script), not a file path.
-        _hv_page = st.session_state.get("_nav_harvest")
-        if _hv_page is not None:
-            try:
-                st.switch_page(_hv_page)
-            except Exception:
-                st.info("自動でページ遷移できませんでした。"
-                        "左サイドバーで **FigHarvest** を選んでください。")
-        else:
-            st.info("左サイドバーで **FigHarvest** を選んでください。")
+st.download_button(
+    ":material/download: Download filtered CSV",
+    data=csv_bytes,
+    file_name="scopus_classified.csv",
+    mime="text/csv",
+)
