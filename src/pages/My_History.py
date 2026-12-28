@@ -1,0 +1,324 @@
+"""My History — per-user audit log viewer and exporter.
+
+Reads the same per-user DuckDB extraction_log that the main
+FigHarvest page writes to, scoped to the authenticated user from the
+Nginx X-Remote-User header (or session_state fallback for local dev).
+"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import re
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+try:
+    import ald_db
+except ImportError:
+    ald_db = None  # type: ignore[assignment]
+
+
+_PERSIST_DIR = os.path.expanduser("~/Documents/FigHarvest")
+
+
+def _remote_user_from_header() -> str | None:
+    try:
+        raw = st.context.headers.get("X-Remote-User") or ""
+    except Exception:
+        return None
+    raw = raw.strip()
+    if not raw:
+        return None
+    slug = re.sub(r"[^A-Za-z0-9_\-]+", "-", raw)[:40].strip("-")
+    return slug or None
+
+
+def _current_user() -> str:
+    _hdr = _remote_user_from_header()
+    if _hdr:
+        return _hdr
+    return st.session_state.get("_ald_user", "guest")
+
+
+def _user_db_path() -> str:
+    os.makedirs(_PERSIST_DIR, exist_ok=True)
+    return os.path.join(_PERSIST_DIR, f"{_current_user()}.duckdb")
+
+
+def _safe(v) -> str:
+    if v is None:
+        return "-"
+    if isinstance(v, float) and pd.isna(v):
+        return "-"
+    s = str(v).strip()
+    return s if s else "-"
+
+
+st.title(":material/history: My History")
+st.caption(
+    "自分の作業履歴 (extraction_log) をフィルタ・確認・ダウンロードできます。"
+    "記録は認証済みログインユーザーごとに別 DB ファイルで管理されます。"
+)
+
+_user = _current_user()
+_db = _user_db_path()
+_db_exists = os.path.exists(_db)
+
+# Header: identity + DB info
+_h1, _h2, _h3 = st.columns([2, 2, 1])
+with _h1:
+    st.markdown(f"**ログインユーザー**: `{_user}`")
+with _h2:
+    st.markdown(f"**DB**: `{_db}`")
+with _h3:
+    if _db_exists:
+        try:
+            _sz = os.path.getsize(_db) / (1024 * 1024)
+            st.metric("DB size", f"{_sz:.1f} MB")
+        except Exception:
+            pass
+
+if ald_db is None:
+    st.error("`ald_db` モジュールを import できませんでした。アプリ構成を確認してください。")
+    st.stop()
+
+if not _db_exists:
+    st.info(
+        "まだ DB ファイルがありません。FigHarvest ページで何か抽出を行うと "
+        f"`{_db}` が作成され、ここに履歴が蓄積されます。"
+    )
+    st.stop()
+
+# Load extraction_log
+try:
+    conn = ald_db.connect(_db)
+    try:
+        log_df = conn.execute(
+            "SELECT ts, user, action, doi, license_status, "
+            "provider, model, pdf_name, pdf_hash, details, client_user "
+            "FROM extraction_log ORDER BY ts DESC"
+        ).fetchdf()
+    finally:
+        conn.close()
+except Exception as e:
+    st.error(f"ログ読み込み失敗: {type(e).__name__}: {e}")
+    st.stop()
+
+if log_df.empty:
+    st.info("まだ記録がありません。FigHarvest で抽出・OA判定・DB投入などを行うと記録されます。")
+    st.stop()
+
+# Normalize ts for filtering
+try:
+    log_df["ts"] = pd.to_datetime(log_df["ts"], errors="coerce")
+except Exception:
+    pass
+
+st.markdown("---")
+st.subheader(":material/filter_alt: フィルタ")
+
+_f1, _f2, _f3, _f4 = st.columns([1, 1, 1, 2])
+
+with _f1:
+    _period = st.selectbox(
+        "期間",
+        ["過去7日", "過去30日", "過去90日", "全期間", "カスタム"],
+        index=1,
+        key="_hist_period",
+    )
+
+with _f2:
+    _action_values = sorted(
+        [a for a in log_df["action"].dropna().unique().tolist() if a]
+    )
+    _action = st.selectbox(
+        "action",
+        ["全て"] + _action_values,
+        index=0,
+        key="_hist_action",
+    )
+
+with _f3:
+    _provider_values = sorted(
+        [p for p in log_df["provider"].dropna().unique().tolist() if p]
+    )
+    _provider = st.selectbox(
+        "provider",
+        ["全て"] + _provider_values,
+        index=0,
+        key="_hist_provider",
+    )
+
+with _f4:
+    _doi_query = st.text_input(
+        "DOI 部分一致 (大文字小文字無視)",
+        value="",
+        key="_hist_doi",
+    )
+
+_now = pd.Timestamp.now()
+
+if _period == "カスタム":
+    _c1, _c2 = st.columns(2)
+    with _c1:
+        _d1 = st.date_input(
+            "開始日",
+            value=(_now - pd.Timedelta(days=7)).date(),
+            key="_hist_custom_start",
+        )
+    with _c2:
+        _d2 = st.date_input(
+            "終了日",
+            value=_now.date(),
+            key="_hist_custom_end",
+        )
+    _since = pd.Timestamp(_d1)
+    _until = pd.Timestamp(_d2) + pd.Timedelta(days=1)
+elif _period == "全期間":
+    _since = None
+    _until = None
+else:
+    _days_map = {"過去7日": 7, "過去30日": 30, "過去90日": 90}
+    _since = _now - pd.Timedelta(days=_days_map[_period])
+    _until = None
+
+filtered = log_df.copy()
+if _since is not None:
+    filtered = filtered[filtered["ts"] >= _since]
+if _until is not None:
+    filtered = filtered[filtered["ts"] < _until]
+if _action != "全て":
+    filtered = filtered[filtered["action"] == _action]
+if _provider != "全て":
+    filtered = filtered[filtered["provider"] == _provider]
+if _doi_query:
+    filtered = filtered[
+        filtered["doi"].fillna("").str.contains(_doi_query, case=False, regex=False)
+    ]
+
+st.markdown("---")
+st.subheader(f":material/list: ログ一覧 ({len(filtered)} / {len(log_df)} rows)")
+
+_m1, _m2, _m3, _m4 = st.columns(4)
+_m1.metric("表示中", len(filtered))
+_m2.metric("成功 (ai_extract_ok)",
+            int((filtered["action"] == "ai_extract_ok").sum()))
+_m3.metric("失敗 (ai_extract_fail)",
+            int((filtered["action"] == "ai_extract_fail").sum()))
+_m4.metric("blocked (license_blocked)",
+            int((filtered["action"] == "license_blocked").sum()))
+
+if filtered.empty:
+    st.info("条件に一致する記録がありません。フィルタを緩めてください。")
+else:
+    _PAGE_SIZE = 50
+    _total_pages = max(1, (len(filtered) + _PAGE_SIZE - 1) // _PAGE_SIZE)
+    _page = st.number_input(
+        f"ページ (1 〜 {_total_pages})",
+        min_value=1,
+        max_value=_total_pages,
+        value=1,
+        step=1,
+        key="_hist_page",
+    )
+    _start = (_page - 1) * _PAGE_SIZE
+    _end = _start + _PAGE_SIZE
+    _page_df = filtered.iloc[_start:_end].copy().reset_index(drop=True)
+
+    _display = _page_df[[
+        "ts", "action", "doi", "license_status",
+        "provider", "model", "pdf_name",
+    ]].copy()
+    _display.insert(0, "No.", range(_start + 1, _start + 1 + len(_display)))
+
+    _selection = st.dataframe(
+        _display,
+        use_container_width=True,
+        hide_index=True,
+        height=min(520, 60 + 35 * len(_display)),
+        selection_mode="single-row",
+        on_select="rerun",
+        key="_hist_table",
+    )
+
+    _selected_idx = None
+    try:
+        _rows = _selection.selection.rows  # type: ignore[attr-defined]
+        if _rows:
+            _selected_idx = _rows[0]
+    except Exception:
+        _selected_idx = None
+
+    if _selected_idx is not None and 0 <= _selected_idx < len(_page_df):
+        _row = _page_df.iloc[_selected_idx]
+        with st.container(border=True):
+            st.markdown(
+                f"**:material/description: 行 #{_start + _selected_idx + 1} の詳細**"
+            )
+            _d1, _d2 = st.columns(2)
+            with _d1:
+                st.markdown(f"- **ts**: `{_safe(_row['ts'])}`")
+                st.markdown(f"- **action**: `{_safe(_row['action'])}`")
+                st.markdown(f"- **doi**: `{_safe(_row['doi'])}`")
+                st.markdown(f"- **license_status**: `{_safe(_row['license_status'])}`")
+                st.markdown(f"- **client_user**: `{_safe(_row.get('client_user'))}`")
+            with _d2:
+                st.markdown(f"- **provider**: `{_safe(_row['provider'])}`")
+                st.markdown(f"- **model**: `{_safe(_row['model'])}`")
+                st.markdown(f"- **pdf_name**: `{_safe(_row['pdf_name'])}`")
+                st.markdown(f"- **pdf_hash**: `{_safe(_row['pdf_hash'])}`")
+
+            st.markdown("**details**")
+            _raw = _row.get("details", "")
+            try:
+                _parsed = json.loads(_raw) if _raw and _raw != "{}" else {}
+                if _parsed:
+                    st.json(_parsed, expanded=True)
+                else:
+                    st.caption("(空の details)")
+            except Exception:
+                st.code(str(_raw) or "(なし)", language="text")
+
+st.markdown("---")
+st.subheader(":material/download: ダウンロード")
+
+_dl1, _dl2, _dl3 = st.columns(3)
+
+_stamp = _now.strftime("%Y%m%d_%H%M%S")
+
+with _dl1:
+    st.download_button(
+        ":material/download: フィルタ結果 CSV",
+        data=filtered.to_csv(index=False).encode("utf-8"),
+        file_name=f"history_{_user}_filtered_{_stamp}.csv",
+        mime="text/csv",
+        use_container_width=True,
+        disabled=filtered.empty,
+    )
+
+with _dl2:
+    st.download_button(
+        ":material/download: 全期間 CSV",
+        data=log_df.to_csv(index=False).encode("utf-8"),
+        file_name=f"history_{_user}_all_{_now.strftime('%Y%m%d')}.csv",
+        mime="text/csv",
+        use_container_width=True,
+    )
+
+with _dl3:
+    try:
+        _buf = io.BytesIO()
+        log_df.to_parquet(_buf, index=False)
+        _buf.seek(0)
+        st.download_button(
+            ":material/download: 全期間 Parquet",
+            data=_buf.getvalue(),
+            file_name=f"history_{_user}_all_{_now.strftime('%Y%m%d')}.parquet",
+            mime="application/octet-stream",
+            use_container_width=True,
+        )
+    except Exception as e:
+        st.caption(f"Parquet 書き出し失敗: {type(e).__name__}: {e}")

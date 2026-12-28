@@ -6984,7 +6984,13 @@ if __name__ == "__main__":
         default=True,
         url_path="figharvest",
     )
+    _history_page = st.Page(
+        "pages/My_History.py",
+        title="My History",
+        url_path="my-history",
+    )
     st.session_state["_nav_scopus"] = _scopus_page
     st.session_state["_nav_harvest"] = _harvest_page
-    _pg = st.navigation([_scopus_page, _harvest_page])
+    st.session_state["_nav_history"] = _history_page
+    _pg = st.navigation([_scopus_page, _harvest_page, _history_page])
     _pg.run()
