@@ -48,6 +48,15 @@ def _user_db_path() -> str:
     return os.path.join(_PERSIST_DIR, f"{_current_user()}.duckdb")
 
 
+def _session_cache_path(pdf_hash: str) -> str:
+    """Mirror of FigHarvest._session_cache_path(). Sub-page can't import
+    from the main module without re-running it, so the path is
+    redefined here with the same layout."""
+    return os.path.join(
+        _PERSIST_DIR, "session_cache", _current_user(), f"{pdf_hash}.json"
+    )
+
+
 def _safe(v) -> str:
     if v is None:
         return "-"
@@ -55,6 +64,54 @@ def _safe(v) -> str:
         return "-"
     s = str(v).strip()
     return s if s else "-"
+
+
+def _load_session_cache_for(pdf_hash: str) -> dict | None:
+    p = _session_cache_path(pdf_hash)
+    if not os.path.exists(p):
+        return None
+    try:
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def _fetch_figures_for_doi(doi: str) -> list[dict]:
+    """Return list of {fig, series_label, png_bytes} rows from the
+    per-user DB for a given paper DOI. Empty list if the DB has no
+    figure_image BLOB for this paper (older rows) or on error."""
+    if not doi:
+        return []
+    try:
+        conn = ald_db.connect(_user_db_path())
+    except Exception:
+        return []
+    try:
+        rows = conn.execute(
+            "SELECT fig, series_label, figure_image "
+            "FROM measurements "
+            "WHERE paper_doi = ? AND figure_image IS NOT NULL "
+            "ORDER BY fig, series_label",
+            [doi],
+        ).fetchall()
+    except Exception:
+        rows = []
+    finally:
+        conn.close()
+    seen: set[tuple] = set()
+    out: list[dict] = []
+    for fig, label, blob in rows:
+        if not blob:
+            continue
+        # Dedup by (fig, len) so the same fig image isn't shown N times
+        # (same figure_image BLOB often repeats across series_labels).
+        key = (fig, len(blob))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"fig": fig, "series_label": label, "png_bytes": bytes(blob)})
+    return out
 
 
 st.title(":material/history: My History")
@@ -280,16 +337,94 @@ else:
                 st.markdown(f"- **pdf_name**: `{_safe(_row['pdf_name'])}`")
                 st.markdown(f"- **pdf_hash**: `{_safe(_row['pdf_hash'])}`")
 
-            st.markdown("**details**")
-            _raw = _row.get("details", "")
-            try:
-                _parsed = json.loads(_raw) if _raw and _raw != "{}" else {}
-                if _parsed:
-                    st.json(_parsed, expanded=True)
+            # Multi-tab drill-down
+            _tab_det, _tab_kmds, _tab_figs = st.tabs(
+                [":material/info: details", ":material/code: KMDS JSON",
+                 ":material/image: figures"]
+            )
+
+            with _tab_det:
+                _raw = _row.get("details", "")
+                try:
+                    _parsed = (json.loads(_raw)
+                                if _raw and _raw != "{}" else {})
+                    if _parsed:
+                        st.json(_parsed, expanded=True)
+                    else:
+                        st.caption("(空の details)")
+                except Exception:
+                    st.code(str(_raw) or "(なし)", language="text")
+
+            with _tab_kmds:
+                _pdf_hash_val = _safe(_row.get("pdf_hash"))
+                if _pdf_hash_val == "-":
+                    st.caption(
+                        "この記録には pdf_hash がありません "
+                        "(license_blocked など PDF 送信前のアクション)。"
+                    )
                 else:
-                    st.caption("(空の details)")
-            except Exception:
-                st.code(str(_raw) or "(なし)", language="text")
+                    _cache = _load_session_cache_for(_pdf_hash_val)
+                    if _cache is None:
+                        st.caption(
+                            f"session_cache/{_user}/{_pdf_hash_val}.json "
+                            "が見つかりません（別 PDF として再アップロード、"
+                            "または session_cache 削除済み）。"
+                        )
+                    else:
+                        _kmds_text = _cache.get("paper_claudeproj_json_text") or ""
+                        if not _kmds_text.strip():
+                            st.caption("この session_cache に KMDS JSON が含まれていません。")
+                        else:
+                            try:
+                                _kmds_obj = json.loads(_kmds_text)
+                                st.json(_kmds_obj, expanded=False)
+                            except Exception:
+                                st.code(_kmds_text, language="json")
+                            st.download_button(
+                                ":material/download: KMDS JSON",
+                                data=_kmds_text.encode("utf-8"),
+                                file_name=(
+                                    f"kmds_{_user}_{_pdf_hash_val[:12]}.json"
+                                ),
+                                mime="application/json",
+                                key=f"_dl_kmds_{_start + _selected_idx}",
+                            )
+
+            with _tab_figs:
+                _doi_val = _safe(_row.get("doi"))
+                if _doi_val == "-":
+                    st.caption("この記録には DOI がありません。figure は DB に紐づいていません。")
+                else:
+                    _figs = _fetch_figures_for_doi(_doi_val)
+                    if not _figs:
+                        st.caption(
+                            f"DOI `{_doi_val}` の measurements に "
+                            "figure_image BLOB が保存されていません。"
+                        )
+                    else:
+                        st.caption(f"{len(_figs)} 枚の figure 画像")
+                        for _i, _f in enumerate(_figs):
+                            _c1, _c2 = st.columns([3, 1])
+                            with _c1:
+                                st.image(
+                                    _f["png_bytes"],
+                                    caption=f"Fig {_f['fig']} "
+                                            f"({_safe(_f['series_label'])})",
+                                    use_container_width=True,
+                                )
+                            with _c2:
+                                st.download_button(
+                                    f":material/download: PNG",
+                                    data=_f["png_bytes"],
+                                    file_name=(
+                                        f"fig{_f['fig']}_"
+                                        f"{_doi_val.replace('/', '_')}.png"
+                                    ),
+                                    mime="image/png",
+                                    key=(
+                                        f"_dl_fig_{_start + _selected_idx}_{_i}"
+                                    ),
+                                )
 
 st.markdown("---")
 st.subheader(":material/download: ダウンロード")
