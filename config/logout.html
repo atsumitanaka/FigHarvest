@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ログアウト — FigHarvest</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", sans-serif;
+         max-width: 640px; margin: 4em auto; padding: 2em; background: #f5f5f5; color: #333; }
+  .card { background: #fff; border-radius: 0.6em; padding: 2em;
+          box-shadow: 0 2px 12px rgba(0,0,0,0.06); }
+  h1 { margin-top: 0; }
+  p, li { line-height: 1.7; }
+  ul { padding-left: 1.4em; }
+  code { background: #eef; padding: 0.15em 0.4em; border-radius: 0.25em;
+         font-size: 0.92em; }
+  a.btn { display: inline-block; margin-top: 1.4em;
+          padding: 0.7em 1.6em; background: #1976d2; color: #fff;
+          border-radius: 0.4em; text-decoration: none; }
+  a.btn:hover { background: #1565c0; }
+  .note { margin-top: 2em; padding: 1em; background: #fff8e1;
+          border-left: 4px solid #ffb300; border-radius: 0.3em;
+          font-size: 0.92em; }
+</style>
+</head>
+<body>
+<div class="card">
+<h1>🚪 ログアウトしました</h1>
+<p>Basic 認証は仕様上、サーバー側からブラウザのキャッシュを完全に無効化することができません。
+   このため<strong>確実にログアウトするには、以下のいずれか</strong>を実行してください:</p>
+<ul>
+  <li>このサイト <code>figharvest.starrydata2.org</code> の<strong>すべてのタブ・ウィンドウを閉じる</strong></li>
+  <li>ブラウザを<strong>完全に再起動</strong>する</li>
+  <li>ブラウザの履歴から <code>figharvest.starrydata2.org</code> の<strong>認証情報を削除</strong>する
+      <br>(Chrome: 設定 → プライバシーとセキュリティ → 閲覧履歴データの削除 → "パスワードとその他のログインデータ")</li>
+</ul>
+<div class="note">
+  <strong>再度アクセスする場合:</strong> 下のボタンを押すとトップページに戻ります。
+  ブラウザがキャッシュしている資格情報で自動ログインされる可能性があるため、
+  別ユーザーでログインしたい場合は上記の手順で認証情報をクリアしてください。
+</div>
+<a class="btn" href="/">トップページに戻る</a>
+</div>
+<script>
+  try {
+    fetch('/', {
+      method: 'GET',
+      credentials: 'include',
+      headers: { 'Authorization': 'Basic bG9nb3V0OmxvZ291dA==' }
+    }).catch(function() {});
+  } catch (e) {}
+</script>
+</body>
+</html>
