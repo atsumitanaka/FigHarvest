@@ -742,33 +742,65 @@ def create_wpd_tar(img, wpd_json, project_name="project"):
     return tar_buffer
 
 
+def _remote_user_from_header() -> str | None:
+    """Return the authenticated username from the X-Remote-User HTTP
+    header (set by Nginx from $remote_user after Basic auth), or None
+    when the header is absent (local dev / direct access to 127.0.0.1).
+    Sanitized to the same slug alphabet used for DB filenames.
+    """
+    import re as _re_h
+    try:
+        raw = st.context.headers.get("X-Remote-User") or ""
+    except Exception:
+        return None
+    raw = raw.strip()
+    if not raw:
+        return None
+    slug = _re_h.sub(r"[^A-Za-z0-9_\-]+", "-", raw)[:40].strip("-")
+    return slug or None
+
+
 def _render_user_sidebar():
-    """Per-user session name. On a shared starryai deployment this is the
-    discriminator between everyone's local DB and their wpd-auto work:
-    each name maps to its own ~/.ald_data_<slug>.duckdb and is also sent
-    as the X-WPD-User header when registering projects with wpd-auto.
-    The name is self-declared (label, not auth) — same contract as
-    wpd-auto's own "sign in". It does not grant any permission.
+    """Per-user session name. When Nginx passes an authenticated user
+    via X-Remote-User (shared VPS deployment), lock the sidebar to that
+    identity so nobody can masquerade as a different curator by typing
+    another slug. In local / dev runs with no such header, keep the
+    self-declared text input so the curator can still switch between
+    their own DB files.
     """
     import re as _re_u
     st.sidebar.header("👤 ユーザー")
-    st.sidebar.caption(
-        "wpd-auto の Signed-in-as と合わせてください。"
-        "同じ名前で立ち上げた人は同じローカル DB を共有します。"
-    )
-    _default = (st.session_state.get("_ald_user")
-                or os.environ.get("ALD_USER")
-                or os.environ.get("USER")
-                or "atsumitanaka")
-    name = st.sidebar.text_input(
-        "セッションユーザー名", value=_default,
-        key="_ald_user_input",
-        help="英数 / _ / - のみ。DB ファイル名に使われます。",
-    )
-    # Sanitize: anything that's not safe for a filename slug falls back
-    # to a dash. Keep it short so ls -la is readable.
-    slug = _re_u.sub(r"[^A-Za-z0-9_\-]+", "-", (name or "guest").strip())[:40]
-    slug = slug.strip("-") or "guest"
+
+    _header_user = _remote_user_from_header()
+
+    if _header_user:
+        st.sidebar.caption(
+            "🔒 Nginx の Basic 認証で確定したユーザー名です (X-Remote-User)。"
+            "ここは変更できません。"
+        )
+        st.sidebar.text_input(
+            "ログインユーザー", value=_header_user,
+            key="_ald_user_input",
+            disabled=True,
+            help="認証済み ID。DB ファイル名・監査ログに使われます。",
+        )
+        slug = _header_user
+    else:
+        st.sidebar.caption(
+            "wpd-auto の Signed-in-as と合わせてください。"
+            "同じ名前で立ち上げた人は同じローカル DB を共有します。"
+        )
+        _default = (st.session_state.get("_ald_user")
+                    or os.environ.get("ALD_USER")
+                    or os.environ.get("USER")
+                    or "atsumitanaka")
+        name = st.sidebar.text_input(
+            "セッションユーザー名", value=_default,
+            key="_ald_user_input",
+            help="英数 / _ / - のみ。DB ファイル名に使われます。",
+        )
+        slug = _re_u.sub(r"[^A-Za-z0-9_\-]+", "-", (name or "guest").strip())[:40]
+        slug = slug.strip("-") or "guest"
     st.session_state["_ald_user"] = slug
     st.sidebar.caption(
         f"DB: `~/Documents/FigHarvest/{slug}.duckdb`"
@@ -845,6 +877,11 @@ def _render_user_sidebar():
 
 
 def _current_user() -> str:
+    # Prefer the authenticated Nginx header so DB path / audit log can
+    # be resolved even before the sidebar has rendered on first run.
+    _hdr = _remote_user_from_header()
+    if _hdr:
+        return _hdr
     return st.session_state.get("_ald_user", "guest")
 
 
