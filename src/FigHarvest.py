@@ -784,6 +784,18 @@ def _render_user_sidebar():
             disabled=True,
             help="認証済み ID。DB ファイル名・監査ログに使われます。",
         )
+        # Logout: navigate current tab to /logout (an Nginx-served page
+        # that tries to invalidate the browser's cached Basic creds).
+        # Styled as a sidebar-wide button via st.markdown anchor since
+        # st.link_button opens a new tab by default.
+        st.sidebar.markdown(
+            '<a href="/logout" target="_self" '
+            'style="display:block;text-align:center;padding:0.4em 0.8em;'
+            'margin-top:0.5em;border:1px solid #ccc;border-radius:0.4em;'
+            'background:#fafafa;color:#333;text-decoration:none;'
+            'font-size:0.88em;">🚪 ログアウト</a>',
+            unsafe_allow_html=True,
+        )
         slug = _header_user
     else:
         st.sidebar.caption(

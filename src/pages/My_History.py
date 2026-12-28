@@ -67,8 +67,8 @@ _user = _current_user()
 _db = _user_db_path()
 _db_exists = os.path.exists(_db)
 
-# Header: identity + DB info
-_h1, _h2, _h3 = st.columns([2, 2, 1])
+# Header: identity + DB info + logout
+_h1, _h2, _h3, _h4 = st.columns([2, 2, 1, 1])
 with _h1:
     st.markdown(f"**ログインユーザー**: `{_user}`")
 with _h2:
@@ -80,6 +80,15 @@ with _h3:
             st.metric("DB size", f"{_sz:.1f} MB")
         except Exception:
             pass
+with _h4:
+    st.markdown(
+        '<a href="/logout" target="_self" '
+        'style="display:block;text-align:center;padding:0.4em 0.8em;'
+        'margin-top:0.5em;border:1px solid #ccc;border-radius:0.4em;'
+        'background:#fafafa;color:#333;text-decoration:none;'
+        'font-size:0.88em;">🚪 ログアウト</a>',
+        unsafe_allow_html=True,
+    )
 
 if ald_db is None:
     st.error("`ald_db` モジュールを import できませんでした。アプリ構成を確認してください。")
