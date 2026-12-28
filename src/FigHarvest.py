@@ -769,20 +769,20 @@ def _render_user_sidebar():
     their own DB files.
     """
     import re as _re_u
-    st.sidebar.header("👤 ユーザー")
+    st.sidebar.header("👤 User")
 
     _header_user = _remote_user_from_header()
 
     if _header_user:
         st.sidebar.caption(
-            "🔒 Nginx の Basic 認証で確定したユーザー名です (X-Remote-User)。"
-            "ここは変更できません。"
+            "🔒 Login set by Nginx Basic auth (X-Remote-User). "
+            "Can't be changed from here."
         )
         st.sidebar.text_input(
-            "ログインユーザー", value=_header_user,
+            "Login user", value=_header_user,
             key="_ald_user_input",
             disabled=True,
-            help="認証済み ID。DB ファイル名・監査ログに使われます。",
+            help="Authenticated ID. Used for the DB filename and audit log.",
         )
         # Logout: navigate current tab to /logout (an Nginx-served page
         # that tries to invalidate the browser's cached Basic creds).
@@ -793,23 +793,23 @@ def _render_user_sidebar():
             'style="display:block;text-align:center;padding:0.4em 0.8em;'
             'margin-top:0.5em;border:1px solid #ccc;border-radius:0.4em;'
             'background:#fafafa;color:#333;text-decoration:none;'
-            'font-size:0.88em;">🚪 ログアウト</a>',
+            'font-size:0.88em;">🚪 Logout</a>',
             unsafe_allow_html=True,
         )
         slug = _header_user
     else:
         st.sidebar.caption(
-            "wpd-auto の Signed-in-as と合わせてください。"
-            "同じ名前で立ち上げた人は同じローカル DB を共有します。"
+            "Match this with your wpd-auto Signed-in-as. "
+            "Anyone running with the same name shares the same local DB."
         )
         _default = (st.session_state.get("_ald_user")
                     or os.environ.get("ALD_USER")
                     or os.environ.get("USER")
                     or "atsumitanaka")
         name = st.sidebar.text_input(
-            "セッションユーザー名", value=_default,
+            "Session user name", value=_default,
             key="_ald_user_input",
-            help="英数 / _ / - のみ。DB ファイル名に使われます。",
+            help="Letters / digits / _ / - only. Used as the DB filename.",
         )
         slug = _re_u.sub(r"[^A-Za-z0-9_\-]+", "-", (name or "guest").strip())[:40]
         slug = slug.strip("-") or "guest"
@@ -829,34 +829,34 @@ def _render_user_sidebar():
     # of truth and the GitHub mirror is just a personal convenience.
     st.sidebar.divider()
     with st.sidebar.expander(
-            "☁️ GitHub バックアップ (任意)", expanded=False):
+            "☁️ GitHub backup (optional)", expanded=False):
         st.caption(
-            "**将来は starryai (NIMS WS) にログ集約予定**。"
-            "それまでの個人的な保険として、自分の private repo に "
-            "ミラーしたい場合のみ使ってください。"
+            "**Logs will eventually consolidate on starryai (NIMS WS).** "
+            "Until then, use this only if you want a personal backup "
+            "mirrored to your own private repo."
         )
         _gh_repo = st.text_input(
             "repo (owner/name)",
             value=st.session_state.get("_github_repo", ""),
             key="_github_repo",
             placeholder="atsumitanaka/figharvest-backup",
-            help="private repo を推奨。pushは "
-                 "`user/<session-user>/<doi>/...` 配下にのみ書き込みます。",
+            help="Private repo recommended. Push only writes under "
+                 "`user/<session-user>/<doi>/...`.",
         )
         _gh_pat = st.text_input(
             "Personal Access Token",
             value=st.session_state.get("_github_pat", ""),
             key="_github_pat",
             type="password",
-            help="Scope: repo (private repo 書込)。ディスクには "
-                 "保存しません、このセッション内のみ。",
+            help="Scope: repo (private repo write). Kept only in this "
+                 "session, never written to disk.",
         )
         st.checkbox(
-            "自動バックアップを有効",
+            "Enable auto backup",
             value=st.session_state.get("_github_sync_enabled", False),
             key="_github_sync_enabled",
-            help="チェック時は KMDS 抽出・Pull・ラベル編集の "
-                 "各タイミングで差分 push。",
+            help="When on, pushes an incremental backup after KMDS extract, "
+                 "Pull, and label edits.",
         )
         _gh_last = st.session_state.get("_github_last_sync") or {}
         if _gh_last:
@@ -864,24 +864,24 @@ def _render_user_sidebar():
             _icon = "✅" if _st_last == "ok" else ("⚠️" if _st_last == "partial"
                                                     else "❌")
             st.caption(
-                f"最終同期: {_icon} `{_gh_last.get('path','')}` "
+                f"Last sync: {_icon} `{_gh_last.get('path','')}` "
                 f"({_gh_last.get('when','')[:19]})"
             )
-        _gh_test = st.button(":material/check_circle: 接続テスト",
+        _gh_test = st.button(":material/check_circle: Test connection",
                              key="_github_sync_test",
                              use_container_width=True)
         if _gh_test:
             if not _gh_repo or not _gh_pat:
-                st.caption("⚠️ repo と PAT を入力してください。")
+                st.caption("⚠️ Enter both repo and PAT.")
             else:
                 import github_sync as _ghs
                 res = _ghs.test_access(_gh_repo.strip(),
                                          _gh_pat.strip())
                 if res["status"] == "ok":
                     _priv = res.get("private")
-                    _icon = "🔒" if _priv else "⚠️ 公開"
+                    _icon = "🔒" if _priv else "⚠️ public"
                     st.caption(
-                        f"✅ 接続成功: `{res.get('full_name')}` "
+                        f"✅ Connected: `{res.get('full_name')}` "
                         f"({_icon}, default `{res.get('default_branch')}`)"
                     )
                 else:
@@ -1194,24 +1194,24 @@ def _render_ai_sidebar():
     _env_gemini = os.environ.get("GEMINI_API_KEY", "").strip()
     _env_claude = os.environ.get("ANTHROPIC_API_KEY", "").strip()
 
-    st.sidebar.header("🤖 AI 自動抽出")
+    st.sidebar.header("🤖 AI auto extract")
     st.sidebar.caption(
-        "🔐 キーはこのブラウザセッションのみ保持（別ブラウザには共有されません）。"
-        "起動時に `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` の環境変数も読みます。"
+        "🔐 Keys stay in this browser session only (not shared across browsers). "
+        "On startup the app also reads `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` env vars."
     )
     provider = st.sidebar.radio(
-        "プロバイダ", options=["Gemini", "Claude"], index=1,
+        "Provider", options=["Gemini", "Claude"], index=1,
         horizontal=True, key="sb_ai_provider",
     )
 
     if provider == "Gemini":
         api_key = st.sidebar.text_input(
-            "Gemini API キー", type="password",
+            "Gemini API key", type="password",
             placeholder=("AIzaSy..." if not _env_gemini
-                          else "(env GEMINI_API_KEY 設定済)"),
+                          else "(env GEMINI_API_KEY is set)"),
             key="sb_gemini_key",
-            help="空欄のときは env var GEMINI_API_KEY にフォールバック。"
-                 "disk には保存しません。",
+            help="Blank falls back to env var GEMINI_API_KEY. "
+                 "Never saved to disk.",
         )
         if not api_key:
             api_key = _env_gemini
@@ -1236,21 +1236,21 @@ def _render_ai_sidebar():
         if not live:
             live = ["gemini-3.8-flash"]
         model = st.sidebar.selectbox(
-            "モデル", options=live, index=0, key="sb_gemini_model",
+            "Model", options=live, index=0, key="sb_gemini_model",
         )
     else:  # Claude
         api_key = st.sidebar.text_input(
-            "Claude API キー", type="password",
+            "Claude API key", type="password",
             placeholder=("sk-ant-..." if not _env_claude
-                          else "(env ANTHROPIC_API_KEY 設定済)"),
+                          else "(env ANTHROPIC_API_KEY is set)"),
             key="sb_claude_key",
-            help="空欄のときは env var ANTHROPIC_API_KEY にフォールバック。"
-                 "disk には保存しません。",
+            help="Blank falls back to env var ANTHROPIC_API_KEY. "
+                 "Never saved to disk.",
         )
         if not api_key:
             api_key = _env_claude
         model = st.sidebar.selectbox(
-            "モデル",
+            "Model",
             options=["claude-haiku-4-5", "claude-sonnet-4-6", "claude-opus-4-7"],
             index=2, key="sb_claude_model",
         )
@@ -1266,12 +1266,12 @@ def _render_ai_sidebar():
     # wired up (text_input hides the value under password mask, so
     # without this there's no way to tell "did my paste land?").
     if api_key:
-        _src = ("セッション入力" if st.session_state.get(
+        _src = ("session input" if st.session_state.get(
             f"sb_{'claude' if provider == 'Claude' else 'gemini'}_key")
-                else "環境変数")
-        st.sidebar.caption(f"🟢 {provider} キー: 設定済 ({_src})")
+                else "env var")
+        st.sidebar.caption(f"🟢 {provider} key: set ({_src})")
     else:
-        st.sidebar.caption(f"⚪ {provider} キー: 未設定 — 抽出ボタン無効")
+        st.sidebar.caption(f"⚪ {provider} key: not set — extract button disabled")
 
 
 def _render_sidebar():
@@ -1287,7 +1287,7 @@ def _render_sidebar():
     # frontend-only Harvest local server (localhost:8090) has no backend —
     # splitting them lets you develop UI tweaks locally while still hitting
     # the full NIMS backend for the actual digitize work.
-    st.sidebar.header("🔗 wpd-auto バックエンド")
+    st.sidebar.header("🔗 wpd-auto backend")
     _NIMS = "http://starryai.nims.go.jp/wpd-auto/"
     _LOCAL_PROXY = "http://localhost:8080/wpd-auto/"
     # Mode set is kept minimal — most curators want "NIMS" for the stock
@@ -1297,19 +1297,19 @@ def _render_sidebar():
     # text inputs were only useful for Dev; moved behind a toggle so
     # they're not a daily stumbling block.
     _WPD_MODES = {
-        "NIMS production (本番、認証なしで誰でも使える)":
+        "NIMS production (live, no auth, anyone can use)":
             (_NIMS, _NIMS),
-        "ローカル proxy (PR 機能あり、要 dev_proxy.py 起動)":
+        "Local proxy (has PR features, needs dev_proxy.py running)":
             (_LOCAL_PROXY, _LOCAL_PROXY),
     }
     _mode = st.sidebar.selectbox(
-        "モード",
+        "Mode",
         options=list(_WPD_MODES.keys()),
         index=0,
         key="_wpd_auto_mode",
-        help="PR 機能 (Delete Selected Datasets 等) を使いたい場合は "
-             "ローカル proxy を選択。dev_proxy.py が未起動なら "
-             "iframe が空になります。",
+        help="Pick the local proxy if you want PR features "
+             "(Delete Selected Datasets etc.). "
+             "If dev_proxy.py isn't running the iframe will be blank.",
     )
     _iframe, _api = _WPD_MODES[_mode]
     st.session_state["_wpd_auto_iframe"] = _iframe
@@ -2193,7 +2193,7 @@ def _render_single_image_pipeline(img, name, infer_module, chartdete_module, con
                          expanded=False):
             if not api_key:
                 st.caption("Set the Claude key in the sidebar "
-                           "(🤖 AI 自動抽出 → Claude) or the "
+                           "(🤖 AI auto extract → Claude) or the "
                            "ANTHROPIC_API_KEY env var to unlock these buttons.")
             axis_props_key = f"axis_props_{img_bytes_key}"
             legend_key = f"legend_names_{img_bytes_key}"
@@ -2371,7 +2371,7 @@ def _render_single_image_pipeline(img, name, infer_module, chartdete_module, con
         )
         _wpd_src = _wpd_auto_base()
         _wpd_bust = st.session_state.get("_wpd_iframe_bust", 0)
-        if st.button("🔄 wpd-auto iframe を再読み込み",
+        if st.button("🔄 Reload wpd-auto iframe",
                      key="wpd_iframe_reload_1"):
             st.session_state["_wpd_iframe_bust"] = _wpd_bust + 1
             st.rerun()
@@ -2405,7 +2405,7 @@ def _render_single_image_pipeline(img, name, infer_module, chartdete_module, con
         st.caption(
             "Workflow: Download TAR → File → Load Project in the frame above "
             "(or in the new tab) → drag the TAR. "
-            f"現在の wpd-auto バックエンド: `{_wpd_src}`"
+            f"Current wpd-auto backend: `{_wpd_src}`"
         )
 
         st.divider()
@@ -2745,9 +2745,9 @@ def paper_to_wpda_tab(config):
     """
     _wpd_base = _wpd_auto_base()
     st.markdown(
-        "論文 PDF をドロップ → 自動で抽出された図を選ぶ → "
-        "そのまま or マウスドラッグで切り出して → "
-        f"[wpd-auto]({_wpd_base}) に送ります。"
+        "Drop a paper PDF → pick from the auto-extracted figures → "
+        "send as-is or crop by mouse drag → "
+        f"off to [wpd-auto]({_wpd_base})."
     )
 
     try:
@@ -2761,8 +2761,8 @@ def paper_to_wpda_tab(config):
     k_figs, k_sel = "paper_wpda_figs", "paper_wpda_sel"
     k_mode = "paper_wpda_mode_extract"
     pdf_file = st.file_uploader(
-        "論文 PDF", type=["pdf"], key="paper_wpda_pdf",
-        help="Claude + KMDS タブでアップ済ならそれが自動で使われます",
+        "Paper PDF", type=["pdf"], key="paper_wpda_pdf",
+        help="If you already uploaded it on the Claude + KMDS tab, that one is used automatically.",
     )
     if pdf_file is not None:
         if ss.get(k_name) != pdf_file.name:
@@ -2776,11 +2776,11 @@ def paper_to_wpda_tab(config):
             # curator doesn't retype anything.
             if _load_session_cache(ss, _new_bytes):
                 st.success(
-                    "🔄 以前の作業状態を復元しました "
-                    "(KMDS 抽出 / ラベル / wpd-auto pids / Pull 済 df)"
+                    "🔄 Restored previous working state "
+                    "(KMDS extraction / labels / wpd-auto pids / pulled df)"
                 )
     if not ss.get(k_bytes):
-        st.info("PDF をここにドロップしてください。")
+        st.info("Drop a PDF here.")
         return
     # Invalidate figure cache when PDF changes.
     if ss.get("_paper_wpda_prev_name") != ss.get(k_name):
@@ -2789,12 +2789,12 @@ def paper_to_wpda_tab(config):
         ss.pop(k_sel, None)
 
     extract_mode = st.radio(
-        "図の抽出方式",
-        options=["埋め込み画像", "ページ全体", "DocLayout",
-                 "MinerU (サブパネル分割、推奨)"],
+        "Figure extraction mode",
+        options=["Embedded image", "Full page", "DocLayout",
+                 "MinerU (sub-panel split, recommended)"],
         horizontal=True, key=k_mode, index=3,
-        help="MinerU: sd3 と同じ PP-DocLayoutV2、composite 図をサブパネルに分割 "
-             "(ローカル、無料、別 venv で動作)",
+        help="MinerU: same PP-DocLayoutV2 as sd3, splits composite figures into sub-panels "
+             "(local, free, runs in a separate venv)",
     )
     if ss.get("_paper_wpda_last_mode") != extract_mode:
         ss["_paper_wpda_last_mode"] = extract_mode
@@ -2803,18 +2803,18 @@ def paper_to_wpda_tab(config):
 
     if k_figs not in ss:
         import tempfile
-        with st.spinner(f"図を抽出中… (mode={extract_mode})"):
+        with st.spinner(f"Extracting figures… (mode={extract_mode})"):
             with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
                 tmp.write(ss[k_bytes])
                 pdf_path = tmp.name
             try:
-                if extract_mode == "埋め込み画像":
+                if extract_mode == "Embedded image":
                     import pdf_figures as pf
                     ss[k_figs] = list(pf.extract_figures(pdf_path))
                 elif extract_mode.startswith("DocLayout"):
                     import pdf_figures as pf
                     if not pf.doclayout_available():
-                        st.error("DocLayout-YOLO が入っていません。")
+                        st.error("DocLayout-YOLO is not installed.")
                         return
                     ss[k_figs] = list(pf.extract_figures_via_doclayout(
                         pdf_path, dpi=200, conf=0.20,
@@ -2823,13 +2823,13 @@ def paper_to_wpda_tab(config):
                 elif extract_mode.startswith("MinerU"):
                     import pdf_figures as pf
                     if not pf.mineru_subprocess_available():
-                        st.error("MinerU runner がセットアップされていません。"
-                                 "src/mineru_runner/.venv を作成してください。")
+                        st.error("MinerU runner isn't set up. "
+                                 "Create src/mineru_runner/.venv first.")
                         return
                     ss[k_figs] = list(pf.extract_figures_via_mineru_subprocess(
                         pdf_path, dpi=200, conf=0.45, verbose=True,
                     ))
-                else:  # ページ全体
+                else:  # Full page
                     import fitz as _fitz
                     zoom = 180 / 72.0
                     mat = _fitz.Matrix(zoom, zoom)
@@ -2852,10 +2852,10 @@ def paper_to_wpda_tab(config):
 
     figs = ss[k_figs]
     if not figs:
-        st.warning("この PDF から図を抽出できませんでした。")
+        st.warning("Couldn't extract any figures from this PDF.")
         return
 
-    st.success(f"{len(figs)} 枚の図を検出。ボタンで選択/解除。")
+    st.success(f"Detected {len(figs)} figures. Click to select / deselect.")
 
     # Try to tag each detected figure with its paper-side figure number
     # (from KMDS extraction) so the UI label and the downstream wpd-auto
@@ -2950,7 +2950,7 @@ def paper_to_wpda_tab(config):
                 _lbl_store[i] = _user_lbl
                 _save_session_cache(ss, ss.get(k_bytes, b""))
 
-            btn_label = "✓ 選択中" if is_sel else "選択"
+            btn_label = "✓ Selected" if is_sel else "Select"
             btn_type = "primary" if is_sel else "secondary"
             if st.button(btn_label, key=f"paper_wpda_sel_{i}",
                          use_container_width=True, type=btn_type):
@@ -2964,19 +2964,19 @@ def paper_to_wpda_tab(config):
 
     select_all_col, clear_col, _spacer = st.columns([1, 1, 4])
     with select_all_col:
-        if st.button("すべて選択", use_container_width=True,
+        if st.button("Select all", use_container_width=True,
                      key="paper_wpda_sel_all"):
             ss[k_multi] = list(range(len(figs)))
             st.rerun()
     with clear_col:
-        if st.button("選択解除", use_container_width=True,
+        if st.button("Clear selection", use_container_width=True,
                      key="paper_wpda_sel_clear"):
             ss[k_multi] = []
             st.rerun()
 
     st.divider()
     # ── Step 2: Auto digitize + create works in wpd-auto ──
-    st.subheader("2. Auto digitize → wpd-auto へ登録")
+    st.subheader("2. Auto digitize → register in wpd-auto")
     # Prefill from the sidebar session user so the wpd-auto X-WPD-User
     # header and the local DB file both use the same identity. The user
     # can still override it here (e.g. to post to wpd-auto under a
@@ -2987,54 +2987,55 @@ def paper_to_wpda_tab(config):
             "wpd-auto user",
             value=_current_user(),
             key="paper_wpda_batch_user",
-            help="サイドバー「👤 ユーザー」と合わせておくのが推奨。"
-                 "ここだけ変えると wpd-auto 上では別名で、"
-                 "ローカル DB は元のユーザー名のままになります。",
+            help="Recommended: keep this in sync with the sidebar 👤 User. "
+                 "Changing just this field posts to wpd-auto under a different "
+                 "name while the local DB still uses the original user.",
         )
     with btn_col:
         st.write("")
         run_btn = st.button(
-            f"🤖 {len(multi_sel)} 件を Auto digitize → wpd-auto 作成",
+            f"🤖 Auto digitize {len(multi_sel)} figures → create in wpd-auto",
             disabled=not multi_sel, type="primary",
             use_container_width=True, key="paper_wpda_auto_batch",
-            help="各図を extract + calibrate → キャリブ+点付き wpd-auto work として "
-                 "作成。下の iframe で確認・手動修正、最後に全件取り込み CSV。",
+            help="Extract + calibrate each figure → create a wpd-auto work "
+                 "with calibration and points. Review / edit in the iframe below, "
+                 "then pull all as CSV at the end.",
         )
     extract_method = st.radio(
-        "抽出エンジン",
+        "Extraction engine",
         options=["markernet", "linenet", "lineformer", "barnet"],
         format_func=lambda m: {
-            "markernet":  "MarkerNet（散布 / 点マーカー）",
-            "linenet":    "LineNet（線グラフ・24時間）",
-            "lineformer": "LineFormer（線グラフ・09–17時）",
-            "barnet":     "BarNet（縦棒グラフ）",
+            "markernet":  "MarkerNet (scatter / point markers)",
+            "linenet":    "LineNet (line plots, 24h)",
+            "lineformer": "LineFormer (line plots, 09–17)",
+            "barnet":     "BarNet (vertical bar charts)",
         }[m],
         horizontal=True, index=0, key="paper_wpda_extract_method",
-        help="wpd-auto 0.3.0 で選べる 4 系統の auto digitize エンジン。"
-             "図の種類で選択。",
+        help="The 4 auto digitize engines available in wpd-auto 0.3.0. "
+             "Pick based on the figure type.",
     )
-    with st.expander("詳細設定 (エンジン別閾値)"):
+    with st.expander("Advanced settings (per-engine thresholds)"):
         th_col, grp_col = st.columns(2)
         with th_col:
             mn_threshold = st.slider(
                 "Peak / Line threshold",
                 min_value=0.05, max_value=0.9, value=0.25, step=0.05,
                 key="paper_wpda_mn_threshold",
-                help="MarkerNet/BarNet はピーク閾値、LineFormer/LineNet は線スコア閾値。"
-                     "低いほど検出感度↑、誤検出↑。",
+                help="Peak threshold for MarkerNet / BarNet, line-score threshold "
+                     "for LineFormer / LineNet. Lower = more sensitive, more false positives.",
             )
         with grp_col:
             mn_group = st.slider(
-                "Series grouping distance (markernet 専用)",
+                "Series grouping distance (markernet only)",
                 min_value=0.1, max_value=1.0, value=0.5, step=0.05,
                 key="paper_wpda_mn_group",
-                help="MarkerNet のみ使用。同じ系列と見なす許容距離。",
+                help="MarkerNet only. Tolerance used to group points into the same series.",
             )
         sample_interval = st.slider(
-            "Line sample step px (linenet / lineformer 専用)",
+            "Line sample step px (linenet / lineformer only)",
             min_value=1, max_value=50, value=10, step=1,
             key="paper_wpda_sample_interval",
-            help="LineNet / LineFormer で曲線を何 px おきにサンプリングするか。",
+            help="Sampling interval in pixels along the curve for LineNet / LineFormer.",
         )
 
     if run_btn and multi_sel:
@@ -3058,17 +3059,17 @@ def paper_to_wpda_tab(config):
             app_build = _app.get("build", app_build)
             app_commit = _app.get("commit", app_commit)
             st.caption(
-                f"wpd-auto 動作版: {app_version} · build {app_build} "
+                f"wpd-auto running version: {app_version} · build {app_build} "
                 f"· {app_commit[:8]}"
             )
         except Exception as _e:
             st.caption(
-                f"wpd-auto /healthz 取得失敗 → 既定値を使用 "
+                f"Failed to fetch wpd-auto /healthz → using defaults "
                 f"({app_version} · build {app_build}): {type(_e).__name__}"
             )
         palette = [[200,0,0,255],[0,150,0,255],[0,100,200,255],[200,100,0,255],
                    [150,0,200,255],[0,150,150,255],[180,180,0,255],[100,50,150,255]]
-        prog = st.progress(0.0, text=f"処理中 (0/{len(multi_sel)})")
+        prog = st.progress(0.0, text=f"Processing (0/{len(multi_sel)})")
         pids = []
         errs = []
         # Shape → legend label map, built from the first figure(s) that have a
@@ -3254,13 +3255,13 @@ def paper_to_wpda_tab(config):
             blob = buf.tobytes()
             try:
                 prog.progress((i - 0.7) / len(multi_sel),
-                              text=f"図 {i}/{len(multi_sel)}: calibrate")
+                              text=f"Figure {i}/{len(multi_sel)}: calibrate")
                 rc = _rqa.post(f"{api_base}/calibrate",
                                headers={**h_user, "Content-Type":"image/png"},
                                data=blob, timeout=120)
                 cal = rc.json() if rc.status_code == 200 else None
                 prog.progress((i - 0.4) / len(multi_sel),
-                              text=f"図 {i}/{len(multi_sel)}: extract")
+                              text=f"Figure {i}/{len(multi_sel)}: extract")
                 # Build per-method query string. The three Line/Bar engines
                 # ignore series_threshold; markernet ignores interval. Legend-
                 # naming is on by default server-side for the engines that
@@ -3355,8 +3356,8 @@ def paper_to_wpda_tab(config):
                 _n_markers = sum(1 for m in _fig_markers if m.get("color_hex"))
                 st.caption(
                     f"  fig #{fig_idx + 1}: KMDS sample_markers "
-                    f"{_n_markers}/{len(_fig_markers)} 件 "
-                    f"(色付き / 合計; 0 なら色マッチは効きません)"
+                    f"{_n_markers}/{len(_fig_markers)} entries "
+                    f"(with color / total; if 0 then color matching won't work)"
                 )
 
                 # Build datasetColl from extracted points
@@ -3579,7 +3580,7 @@ def paper_to_wpda_tab(config):
             except Exception as e:
                 errs.append((fig_idx, f"{type(e).__name__}: {e}"))
             prog.progress(i / len(multi_sel),
-                          text=f"完了 ({i}/{len(multi_sel)})")
+                          text=f"Done ({i}/{len(multi_sel)})")
 
         ss["paper_wpda_pids"] = pids
         _save_session_cache(ss, ss.get(k_bytes, b""))
@@ -3596,28 +3597,28 @@ def paper_to_wpda_tab(config):
             )
         except Exception:
             pass
-        prog.progress(1.0, text="全件完了")
+        prog.progress(1.0, text="All done")
         if pids:
             st.success(
-                f"✅ {len(pids)} 件を wpd-auto に作成 "
-                f"(キャリブ成功: {sum(1 for p in pids if p['calibrated'])})。"
-                " 下の iframe の **My work** → 各作品を開いて確認/修正。"
+                f"✅ Created {len(pids)} works in wpd-auto "
+                f"(calibration ok: {sum(1 for p in pids if p['calibrated'])}). "
+                "Open each one under **My work** in the iframe below to review / edit."
             )
         if errs:
-            with st.expander(f"⚠️ {len(errs)} 件失敗"):
+            with st.expander(f"⚠️ {len(errs)} failed"):
                 for i, msg in errs:
                     st.caption(f"#{i+1}: {msg}")
 
     st.divider()
     # ── Step 3: wpd-auto iframe for review/manual fix ──
-    st.subheader("3. wpd-auto で確認・手動修正")
+    st.subheader("3. Review and manually fix in wpd-auto")
     import streamlit.components.v1 as components
     _wpd_src3 = _wpd_auto_base()
     _wpd_bust3 = st.session_state.get("_wpd_iframe_bust", 0)
-    if st.button("🔄 wpd-auto iframe を再読み込み",
+    if st.button("🔄 Reload wpd-auto iframe",
                  key="wpd_iframe_reload_3",
-                 help="iframe 内の wpd-auto 側を強制再読込します (ブラウザ "
-                      "キャッシュをバイパスするため src にクエリ付加)。"):
+                 help="Force the wpd-auto side of the iframe to reload "
+                      "(adds a query to src to bypass browser cache)."):
         st.session_state["_wpd_iframe_bust"] = _wpd_bust3 + 1
         st.rerun()
     _wpd_src3_busted = (f"{_wpd_src3}?_={_wpd_bust3}"
@@ -3634,7 +3635,7 @@ def paper_to_wpda_tab(config):
 """,
         height=840,
     )
-    st.caption(f"iframe src: `{_wpd_src3_busted}` (サイドバーで切替可)")
+    st.caption(f"iframe src: `{_wpd_src3_busted}` (switch in the sidebar)")
 
     st.divider()
     # ── Unit info from the current KMDS, shown BEFORE pulling data so the
@@ -3646,30 +3647,29 @@ def paper_to_wpda_tab(config):
             import json as _ju_pre
             _kmds_pre = _ju_pre.loads(_kr_pre)
             _render_unit_sources_table(
-                _kmds_pre, title_suffix=" (論文内の単位を一度に確認)")
+                _kmds_pre, title_suffix=" (check all units in the paper at once)")
         except Exception as e:
-            st.caption(f"unit_sources 表示失敗: {type(e).__name__}: {e}")
+            st.caption(f"unit_sources display failed: {type(e).__name__}: {e}")
     else:
         st.caption(
-            "ℹ️ Claude+KMDS タブで KMDS を抽出しておくと、"
-            "ここに各 graph の軸ラベル / キャプション / 本文の "
-            "unit が並んで表示されます。"
+            "ℹ️ Extract KMDS on the Claude+KMDS tab first, then the axis "
+            "labels / captions / body-text units for each graph show up here."
         )
 
     st.divider()
     # ── Step 4: Pull all results & export ──
-    st.subheader("4. 結果を一括取り込み")
+    st.subheader("4. Pull all results")
     pids_list = ss.get("paper_wpda_pids", [])
     if not pids_list:
-        st.info("先に Step 2 で wpd-auto に登録してください。")
+        st.info("Register works in wpd-auto via Step 2 first.")
     else:
         fig_labels = ", ".join(
             (p.get("fig_label") or f"fig#{p['fig']+1}")
             for p in pids_list[:10])
         more = "..." if len(pids_list) > 10 else ""
-        st.caption(f"登録済み: {len(pids_list)} 件 ({fig_labels}{more})")
+        st.caption(f"Registered: {len(pids_list)} works ({fig_labels}{more})")
         if st.button(
-            f"🔄 {len(pids_list)} 件から XY データを取り込み",
+            f"🔄 Pull XY data from {len(pids_list)} works",
             type="primary", use_container_width=True,
             key="paper_wpda_pull_all",
         ):
@@ -3703,7 +3703,7 @@ def paper_to_wpda_tab(config):
 
             if not kmds_raw.strip():
                 kmds_debug.append(
-                    "KMDS JSON が未抽出 (Claude+KMDS タブで 🚀 抽出開始 → sample_id 紐付け有効化)"
+                    "KMDS JSON not extracted yet (run 🚀 Start extraction on the Claude+KMDS tab to enable sample_id linking)"
                 )
             else:
                 try:
@@ -3723,29 +3723,29 @@ def paper_to_wpda_tab(config):
                                                        (str(sid), nm))
                     if not samples_all:
                         kmds_debug.append(
-                            f"KMDS に samples[] が見つかりません "
+                            f"No samples[] found in KMDS "
                             f"(top keys: {list(kmds_data.keys())[:10]})"
                         )
                     elif not kmds_name_to_id:
                         example = samples_all[0] if samples_all else {}
                         kmds_debug.append(
-                            "samples はあるが name+id が取れない。例の keys: "
+                            "samples exist but name+id couldn't be read. Example keys: "
                             + ", ".join(sorted(example.keys())[:12])
                         )
                     else:
                         preview = [(orig, sid) for (sid, orig)
                                    in list(kmds_name_to_id.values())[:6]]
                         kmds_debug.append(
-                            f"KMDS 一致候補 ({len(kmds_name_to_id)} 件): "
+                            f"KMDS match candidates ({len(kmds_name_to_id)}): "
                             + ", ".join(f"{n}→{i}" for n, i in preview)
                             + (" ..." if len(kmds_name_to_id) > 6 else "")
                         )
                 except Exception as e:
-                    kmds_debug.append(f"KMDS JSON パース失敗: {e}")
+                    kmds_debug.append(f"KMDS JSON parse failed: {e}")
             for msg in kmds_debug:
                 st.caption("ℹ️ " + msg)
 
-            prog2 = st.progress(0.0, text="取り込み中…")
+            prog2 = st.progress(0.0, text="Pulling…")
             rows = []
             series_meta = {}  # {fig_1based: {label: {"color_hex": "#rrggbb"}}}
             def _rgb_to_hex(rgb_tuple):
@@ -3819,7 +3819,7 @@ def paper_to_wpda_tab(config):
                 prog2.progress(i / len(pids_list),
                                text=f"{i}/{len(pids_list)}")
             ss["paper_wpda_series_meta"] = series_meta
-            prog2.progress(1.0, text="完了")
+            prog2.progress(1.0, text="Done")
             if rows:
                 df_all = _pdp.DataFrame(rows)
                 # Coerce x/y to numeric so sort_values uses natural order
@@ -3846,29 +3846,29 @@ def paper_to_wpda_tab(config):
                     pass
                 unlinked = (df_all["sample_id"] == "").sum()
                 st.success(
-                    f"✅ {len(df_all)} 点 / "
-                    f"{df_all['sample_name'].nunique()} 系列 / "
-                    f"{df_all['fig'].nunique()} 図を取り込み "
-                    f"(KMDS 紐付け: {len(df_all)-unlinked}/{len(df_all)} 点)"
+                    f"✅ Pulled {len(df_all)} points / "
+                    f"{df_all['sample_name'].nunique()} series / "
+                    f"{df_all['fig'].nunique()} figures "
+                    f"(KMDS link: {len(df_all)-unlinked}/{len(df_all)} points)"
                 )
             else:
-                st.warning("点が取れませんでした。wpd-auto で保存済みか確認してください。")
+                st.warning("No points were pulled. Check that they were saved in wpd-auto.")
 
         # Show pulled data if present — per-fig view (table left, chart right)
         if "paper_wpda_pulled_df" in ss:
             df_all = ss["paper_wpda_pulled_df"]
             st.download_button(
-                "⬇️ CSV ダウンロード (全件 long format)",
+                "⬇️ Download CSV (all rows, long format)",
                 data=df_all.to_csv(index=False).encode("utf-8"),
                 file_name="wpda_batch_pulled.csv",
                 mime="text/csv",
                 key="paper_wpda_pulled_dl",
                 use_container_width=True,
             )
-            st.markdown("**figごとに表示:**")
+            st.markdown("**Per-figure view:**")
             fig_ids = sorted(df_all["fig"].dropna().unique().tolist())
             sel_fig_pulled = st.selectbox(
-                "fig を選択",
+                "Pick a fig",
                 options=fig_ids,
                 key="paper_wpda_pulled_fig_pick",
             )
@@ -3883,15 +3883,15 @@ def paper_to_wpda_tab(config):
             with tbl_col:
                 st.caption(
                     f"{sel_fig_pulled}: "
-                    f"{sub_df['sample_name'].nunique()} 系列 / "
-                    f"{len(sub_df)} 点"
+                    f"{sub_df['sample_name'].nunique()} series / "
+                    f"{len(sub_df)} points"
                 )
                 st.dataframe(
                     sub_df[["sample_id", "sample_name", "x", "y"]],
                     use_container_width=True, hide_index=True, height=440,
                 )
                 st.download_button(
-                    f"⬇ {sel_fig_pulled} の CSV",
+                    f"⬇ CSV for {sel_fig_pulled}",
                     data=sub_df.to_csv(index=False).encode("utf-8"),
                     file_name=f"wpda_{_fig_slug}.csv",
                     mime="text/csv",
@@ -3905,11 +3905,11 @@ def paper_to_wpda_tab(config):
                 # 運用なので、ここでは単位変換せず wpd-auto から取れた生値を
                 # そのまま出す。
                 st.markdown("---")
-                st.caption("📋 SD2 貼り付け用 (生 x,y)")
+                st.caption("📋 For pasting into SD2 (raw x,y)")
                 samples = sorted(sub_df["sample_name"].dropna().unique().tolist())
                 if samples:
                     sel_sample = st.selectbox(
-                        "系列を選択",
+                        "Pick a series",
                         options=samples,
                         key=f"paper_wpda_pulled_sample_pick_{_fig_slug}",
                     )
@@ -3921,7 +3921,7 @@ def paper_to_wpda_tab(config):
                     _safe = _re_dl.sub(r"[^A-Za-z0-9_.-]+", "_",
                                         str(sel_sample))
                     st.download_button(
-                        f"⬇ {sel_sample} の x,y CSV",
+                        f"⬇ x,y CSV for {sel_sample}",
                         data=xy_csv.encode("utf-8"),
                         file_name=f"{_fig_slug}_{_safe}.csv",
                         mime="text/csv",
@@ -3930,16 +3930,16 @@ def paper_to_wpda_tab(config):
                         use_container_width=True,
                     )
                     st.text_area(
-                        "コピペ用",
+                        "Copy-paste",
                         value=xy_csv,
                         height=180,
                         key=(f"paper_wpda_pulled_xy_txt_"
                              f"{_fig_slug}_{_safe}"),
-                        help="SD2 のデータ入力欄にそのまま貼り付け可能。"
-                             "単位は論文グラフ記載のまま SD2 側で入力。",
+                        help="Paste straight into SD2's data input. "
+                             "Keep units as printed in the paper figure and enter them on the SD2 side.",
                     )
                     st.download_button(
-                        f"⬇ {sel_fig_pulled} 全系列 ZIP (x,y per sample)",
+                        f"⬇ All series for {sel_fig_pulled} ZIP (x,y per sample)",
                         data=_build_xy_zip_for_fig(sub_df),
                         file_name=f"{_fig_slug}_xy_bundle.zip",
                         mime="application/zip",
@@ -3972,11 +3972,11 @@ def paper_to_wpda_tab(config):
             # df_all の sample_id を上書き。選択は session に保存して再 pull
             # しても覚えている。
             st.divider()
-            st.subheader("4.1 シリーズに KMDS サンプルを割り当て")
+            st.subheader("4.1 Assign KMDS samples to series")
             st.caption(
-                "wpd-auto の label (OCR) が間違っていた場合に手動で割り当て。"
-                "凡例がパネル外にあって検出できなかったときや、"
-                "OCR 文字化けのときに使ってください。"
+                "Manually assign when wpd-auto's label (from OCR) is wrong. "
+                "Use this when the legend is outside the panel and wasn't detected, "
+                "or when OCR produced garbled text."
             )
             import json as _ja41
             _kmds_a = {}
@@ -4134,19 +4134,19 @@ def paper_to_wpda_tab(config):
                 fig_slice = df_all[df_all["fig"] == fno]
                 labels = sorted(fig_slice["sample_name"].unique().tolist())
                 samples = _samples_for_fig(fno)
-                opt_pairs = [("", "— 未割り当て (orphan になる) —")] \
+                opt_pairs = [("", "— Unassigned (becomes orphan) —")] \
                     + [(s["sid"], f'{s["sid"]}: {s["name"]}') for s in samples]
                 opt_vals = [v for v, _ in opt_pairs]
 
                 with st.expander(
-                    f"fig #{fno} — {len(labels)} 系列 / "
-                    f"KMDS sample {len(samples)} 件",
+                    f"fig #{fno} — {len(labels)} series / "
+                    f"{len(samples)} KMDS samples",
                     expanded=False,
                 ):
                     if not samples:
                         st.caption(
-                            "KMDS にこの fig の samples 情報がありません。"
-                            "Claude+KMDS タブで抽出してからやり直してください。"
+                            "No samples info for this fig in KMDS. "
+                            "Extract on the Claude+KMDS tab and try again."
                         )
                         continue
                     # fno is now a label string ("Fig. 4a") not an int,
@@ -4173,8 +4173,8 @@ def paper_to_wpda_tab(config):
                                 )
                     else:
                         st.caption(
-                            "⚠ KMDS に `sample_markers` が無い → 色マッチ自動化不可。"
-                            " 名前マッチで最良推定、残りは手動選択。"
+                            "⚠ No `sample_markers` in KMDS → automatic color matching unavailable. "
+                            "Best guess from name matching; pick the rest manually."
                         )
                     for lbl in labels:
                         current_sid = fig_slice[
@@ -4189,7 +4189,7 @@ def paper_to_wpda_tab(config):
                                     wpd_color, samples)
                                 if best_sid and best_d is not None and best_d < 80:
                                     default = best_sid
-                                    auto_reason = f"色一致 (RGB距離 {best_d:.1f})"
+                                    auto_reason = f"color match (RGB distance {best_d:.1f})"
                             # Priority 2: name substring match
                             if default not in opt_vals or not default:
                                 norm_lbl = _norm(lbl)
@@ -4197,7 +4197,7 @@ def paper_to_wpda_tab(config):
                                     nm = _norm(s["name"])
                                     if nm and (nm in norm_lbl or norm_lbl in nm):
                                         default = s["sid"]
-                                        auto_reason = "名前一致"
+                                        auto_reason = "name match"
                                         break
                             if default not in opt_vals:
                                 default = ""
@@ -4214,7 +4214,7 @@ def paper_to_wpda_tab(config):
                         ) if wpd_color else ""
                         hint = f" — {auto_reason}" if auto_reason else ""
                         st.markdown(
-                            f"🏷 {swatch} `{lbl}` ({n_pts} 点, wpd色: "
+                            f"🏷 {swatch} `{lbl}` ({n_pts} points, wpd color: "
                             f"<code>{wpd_color or '?'}</code>){hint}",
                             unsafe_allow_html=True,
                         )
@@ -4230,7 +4230,7 @@ def paper_to_wpda_tab(config):
 
             # Apply button
             if st.button(
-                "🔄 割り当てを df_all に反映",
+                "🔄 Apply assignments to df_all",
                 key="paper_wpda_apply_overrides",
                 use_container_width=True,
                 type="primary",
@@ -4246,46 +4246,46 @@ def paper_to_wpda_tab(config):
                             touched += int(mask.sum())
                 ss["paper_wpda_pulled_df"] = df_updated
                 st.success(
-                    f"✅ {touched} 点の sample_id を上書きしました。"
-                    " ↑ の表示も更新されます。"
+                    f"✅ Overrode sample_id on {touched} points. "
+                    "The display above will refresh too."
                 )
                 st.rerun()
 
             # ── DB ingest: write paper + samples + measurements to local DB ──
             st.divider()
-            st.subheader("📥 ローカル DB に蓄積")
+            st.subheader("📥 Save to local DB")
             kmds_present = bool(ss.get("paper_claudeproj_json_text", "").strip())
             if not kmds_present:
-                st.caption("⚠️ Claude+KMDS タブで抽出済 JSON が無いと "
-                           "paper/samples 情報が入りません (曲線だけなら orphan "
-                           "sample として登録)")
+                st.caption("⚠️ Without extracted JSON from the Claude+KMDS tab, "
+                           "paper/samples info won't be written (curves alone go in "
+                           "as orphan samples).")
             replace_ex = st.checkbox(
-                "🧹 この論文の既存 measurements を全削除してから入れる（推奨）",
+                "🧹 Delete this paper's existing measurements before ingest (recommended)",
                 key="paper_wpda_ingest_replace_ex", value=True,
-                help="投入前に同じ論文の古い measurements / curve_points を "
-                     "まとめて削除します（KMDS や series_label が変わって "
-                     "sample_local_id が変化しても orphan が残らない）。"
-                     "手修正済み (edited_by_user=TRUE) の行は保護されます。",
+                help="Removes old measurements / curve_points for the same paper "
+                     "before ingest, so orphans don't remain even if KMDS or "
+                     "series_label changes shift sample_local_id. "
+                     "Rows already hand-edited (edited_by_user=TRUE) are protected.",
             )
             mark_fixed = st.checkbox(
-                "✅ wpd-auto で手修正済み → fix 完了としてマーク（再抽出から保護）",
+                "✅ Hand-fixed in wpd-auto → mark as fix-complete (protect from re-extract)",
                 key="paper_wpda_ingest_mark_fixed", value=True,
-                help="wpd-auto 上で軸合わせ・点の追加削除・位置修正を行った後に "
-                     "投入する際にチェック。入れた measurement 全てに "
-                     "edited_by_user=TRUE が立ち、以後の再投入ではこの論文を "
-                     "再度流しても上書きされません。"
-                     "（新規抽出で未修正のまま入れるときだけ OFF に）",
+                help="Turn this on when ingesting after you've adjusted axes, "
+                     "added/removed points, or fixed positions in wpd-auto. "
+                     "All ingested measurements get edited_by_user=TRUE, so "
+                     "later re-runs for this paper won't overwrite them. "
+                     "(Only turn OFF for a fresh, unedited ingest.)",
             )
             force_ow = st.checkbox(
-                "🔓 手修正済みの measurement も上書きする",
+                "🔓 Overwrite even hand-fixed measurements",
                 key="paper_wpda_ingest_force_ow", value=False,
-                help="データブラウザで点を編集した measurement は、"
-                     "既定では再投入時に保護されてスキップされます。"
-                     "このチェックを入れると保護を無視して再投入結果で上書きし、"
-                     "全削除モードでは手修正行も削除対象になります。",
+                help="Measurements edited in the data browser are protected on "
+                     "re-ingest by default. Turn this on to ignore the protection "
+                     "and overwrite with the new ingest result. In delete-all mode, "
+                     "hand-fixed rows also become deletion targets.",
             )
             if st.button(
-                "📥 この論文のデータを DB に投入",
+                "📥 Ingest this paper's data into the DB",
                 key="paper_wpda_ingest_db", type="primary",
                 use_container_width=True,
             ):
@@ -4347,11 +4347,11 @@ def paper_to_wpda_tab(config):
                     else:
                         if result.get("wiped_measurements"):
                             st.info(
-                                f"🧹 既存 {result['wiped_measurements']} "
+                                f"🧹 Deleted existing {result['wiped_measurements']} "
                                 f"measurements / {result['wiped_points']} "
-                                "points を削除してから投入しました"
-                                + (f"（🔒 {result['wipe_preserved_locked']} "
-                                   "件の手修正行は保護）"
+                                "points before ingest"
+                                + (f" (🔒 Protected {result['wipe_preserved_locked']} "
+                                   "hand-fixed rows)"
                                    if result['wipe_preserved_locked'] else "")
                             )
                         st.success(
@@ -4362,17 +4362,17 @@ def paper_to_wpda_tab(config):
                         )
                         if result.get("skipped_locked"):
                             st.warning(
-                                f"🔒 手修正済みのため {result['skipped_locked']} "
-                                f"件の measurement を保護しました "
-                                "(上のチェックで強制上書き可)"
+                                f"🔒 Protected {result['skipped_locked']} "
+                                f"hand-fixed measurements "
+                                "(check the box above to force overwrite)"
                             )
                         st.caption(
-                            f"累計: papers {result['total_papers']:,} / "
+                            f"Totals: papers {result['total_papers']:,} / "
                             f"samples {result['total_samples']:,} / "
                             f"points {result['total_points']:,}"
                         )
                 except Exception as e:
-                    st.error(f"DB 投入失敗: {type(e).__name__}: {e}")
+                    st.error(f"DB ingest failed: {type(e).__name__}: {e}")
 
             # ── Step 4.5: canonical unit conversion (SD2-compatible) ──
             # Starrydata2 は性質ごとに固定の canonical 単位で保存している
@@ -4382,7 +4382,7 @@ def paper_to_wpda_tab(config):
             # 見つからない / Pint がパースできない / `arb. u.` 等は fallback
             # として SI 基本単位 (_to_si) に落とし、最終的には生値維持。
             st.divider()
-            st.subheader("4.5 Starrydata canonical 単位系に変換")
+            st.subheader("4.5 Convert to Starrydata canonical units")
             import json as _jsi
             _kmds_si = {}
             _krsi = ss.get("paper_claudeproj_json_text", "") or ""
@@ -4486,14 +4486,14 @@ def paper_to_wpda_tab(config):
                     "quantity x": qx or "",
                     "unit x (raw)": ux_raw or "",
                     "unit x (canonical)": ux_target or "(SI base)",
-                    "unit x (変換後)":
+                    "unit x (converted)":
                         df_si.loc[mask, "unit_x_si"].dropna().iloc[0]
                         if mask.any() and df_si.loc[mask, "unit_x_si"]
                         .notna().any() else "",
                     "quantity y": qy or "",
                     "unit y (raw)": uy_raw or "",
                     "unit y (canonical)": uy_target or "(SI base)",
-                    "unit y (変換後)":
+                    "unit y (converted)":
                         df_si.loc[mask, "unit_y_si"].dropna().iloc[0]
                         if mask.any() and df_si.loc[mask, "unit_y_si"]
                         .notna().any() else "",
@@ -4501,10 +4501,11 @@ def paper_to_wpda_tab(config):
 
             if conv_rows:
                 st.caption(
-                    "KMDS `axis.quantity` から Starrydata canonical 単位を "
-                    "引き、Pint `.to(target)` で実計算変換 "
-                    "(例: V/K → µV/K は値を 1e6 倍)。canonical が無い "
-                    "プロパティは SI 基本単位 (`to_base_units()`) に fallback。"
+                    "Looks up the Starrydata canonical unit from KMDS `axis.quantity` "
+                    "and converts via Pint `.to(target)` "
+                    "(e.g. V/K → µV/K multiplies by 1e6). "
+                    "Properties without a canonical fall back to SI base units "
+                    "(`to_base_units()`)."
                 )
                 if missing_fig_keys:
                     _kmds_fig_ids = []
@@ -4519,35 +4520,34 @@ def paper_to_wpda_tab(config):
                     except Exception:
                         pass
                     st.warning(
-                        f"⚠️ wpd-auto から pull した fig番号 "
-                        f"{missing_fig_keys} は KMDS の axes[] と紐付かず、"
-                        f"canonical 変換がスキップされました "
-                        f"(unit/quantity が None の行の原因)。KMDS 側で "
-                        f"見つかった figure local id: {_kmds_fig_ids or '(なし)'}"
-                        f"。KMDS の `publication.figures[].graphs[].axes[]` に "
-                        f"axis / quantity / unit が入っているか、または "
-                        f"figure local id が wpd-auto のタブ名と一致している "
-                        f"かを確認してください。"
+                        f"⚠️ Fig numbers {missing_fig_keys} pulled from "
+                        f"wpd-auto couldn't be linked to KMDS axes[], so "
+                        f"canonical conversion was skipped "
+                        f"(this is what causes rows with unit/quantity = None). "
+                        f"Figure local ids found in KMDS: {_kmds_fig_ids or '(none)'}. "
+                        f"Check that KMDS `publication.figures[].graphs[].axes[]` "
+                        f"has axis / quantity / unit filled in, and that the "
+                        f"figure local id matches the wpd-auto tab name."
                     )
                 st.dataframe(_pdsi.DataFrame(conv_rows),
                              use_container_width=True, hide_index=True,
                              height=min(260, 40 + 35 * len(conv_rows)))
             else:
                 st.info(
-                    "KMDS に axes[] の unit が無いので変換はスキップされ、"
-                    "df_si は df_all と同じ値のままです "
-                    "(Section 5 の重ね描きは単位ミスマッチのリスクあり)"
+                    "No unit info in KMDS axes[], so conversion was skipped. "
+                    "df_si is left identical to df_all "
+                    "(Section 5's overlay has a unit-mismatch risk)."
                 )
 
             if conv_errors:
-                with st.expander(f"⚠️ {len(conv_errors)} 件の変換エラー"):
+                with st.expander(f"⚠️ {len(conv_errors)} conversion errors"):
                     for msg in conv_errors:
                         st.caption(msg)
 
             ss["paper_wpda_pulled_df_si"] = df_si
 
             # Preview (first 15 rows)
-            st.caption("SI 変換後 df_si (先頭 15 行)")
+            st.caption("df_si after SI conversion (first 15 rows)")
             st.dataframe(
                 df_si[["fig", "sample_name",
                        "x", "unit_x_raw", "x_si", "unit_x_si",
@@ -4555,7 +4555,7 @@ def paper_to_wpda_tab(config):
                 use_container_width=True, hide_index=True, height=260,
             )
             st.download_button(
-                "⬇ SI 変換後 CSV",
+                "⬇ SI-converted CSV",
                 data=df_si.to_csv(index=False).encode("utf-8"),
                 file_name="wpda_all_si.csv",
                 mime="text/csv",
@@ -4565,11 +4565,11 @@ def paper_to_wpda_tab(config):
 
             # ── Step 5: Overlay on Starrydata corpus ──
             st.divider()
-            st.subheader("5. Starrydata 対照 (文献比較)")
+            st.subheader("5. Starrydata overlay (literature comparison)")
             st.caption(
-                "Starrydata 公開データセット (GitHub release) を下に敷いて、"
-                "今回抽出したデータが全体の中でどこに位置するか確認。"
-                "プロジェクトを複数選べば束ねて描画します。"
+                "Plot the Starrydata public datasets (GitHub release) behind "
+                "your extracted data to see where you sit relative to the "
+                "whole corpus. Pick multiple projects to overlay them together."
             )
             ALL_PROJECTS = [
                 "ThermoelectricMaterials",
@@ -4581,7 +4581,7 @@ def paper_to_wpda_tab(config):
                 "GeneralDB",
             ]
             sd_projs = st.multiselect(
-                "Starrydata プロジェクト (複数可)",
+                "Starrydata projects (multi-select)",
                 options=ALL_PROJECTS,
                 default=ss.get("paper_wpda_sd_projs",
                                ["ThermoelectricMaterials",
@@ -4591,10 +4591,10 @@ def paper_to_wpda_tab(config):
             missing = [p for p in sd_projs if f"_sd_curves_{p}" not in ss]
             cached = [p for p in sd_projs if f"_sd_curves_{p}" in ss]
             if cached:
-                st.caption("✅ キャッシュ済: " + ", ".join(cached))
+                st.caption("✅ Cached: " + ", ".join(cached))
             sd_fetch = st.button(
-                (f"📥 未取得 {len(missing)} 件をダウンロード"
-                 if missing else "✓ 全て取得済み"),
+                (f"📥 Download {len(missing)} missing"
+                 if missing else "✓ All downloaded"),
                 key="paper_wpda_sd_fetch",
                 use_container_width=True,
                 disabled=not missing,
@@ -4605,16 +4605,16 @@ def paper_to_wpda_tab(config):
                 for proj in missing:
                     url = (f"https://github.com/starrydata/starrydata_datasets/"
                            f"releases/latest/download/{proj}_curves.csv.gz")
-                    with st.spinner(f"{proj}_curves.csv.gz 取得中…"):
+                    with st.spinner(f"Fetching {proj}_curves.csv.gz…"):
                         try:
                             r = _rqs.get(url, timeout=180)
                             r.raise_for_status()
                             df_tmp = _pds.read_csv(_io.BytesIO(
                                 _gz.decompress(r.content)))
                             ss[f"_sd_curves_{proj}"] = df_tmp
-                            st.success(f"✅ {proj}: {len(df_tmp):,} カーブ")
+                            st.success(f"✅ {proj}: {len(df_tmp):,} curves")
                         except Exception as e:
-                            st.error(f"{proj} 取得失敗: {e}")
+                            st.error(f"{proj} fetch failed: {e}")
 
             loaded = [p for p in sd_projs if f"_sd_curves_{p}" in ss]
             if loaded:
@@ -4628,8 +4628,8 @@ def paper_to_wpda_tab(config):
                     df_parts.append(dfp)
                 df_sd = _pds.concat(df_parts, ignore_index=True)
                 st.caption(
-                    f"合算: {len(loaded)} プロジェクト / "
-                    f"{len(df_sd):,} カーブ"
+                    f"Combined: {len(loaded)} projects / "
+                    f"{len(df_sd):,} curves"
                 )
                 # Property-pair selector: driven by the USER'S own data
                 # (resolved from KMDS per fig) so that the overlay axes
@@ -4661,13 +4661,13 @@ def paper_to_wpda_tab(config):
                 if my_pairs:
                     pair_opts = [
                         f"{px} ({ux or '—'}) vs {py} ({uy or '—'})  "
-                        f"— あなたの fig: "
+                        f"— your fig: "
                         + ", ".join(f"#{k}" for k, v in fig_pairs.items()
                                     if v == (px, ux, py, uy))
                         for (px, ux, py, uy) in my_pairs
                     ]
                     pick_my = st.selectbox(
-                        "対照するプロパティペア（あなたの KMDS 由来）",
+                        "Property pair to compare (from your KMDS)",
                         options=list(range(len(pair_opts))),
                         format_func=lambda i: pair_opts[i],
                         key="paper_wpda_sd_pair_mine",
@@ -4682,10 +4682,10 @@ def paper_to_wpda_tab(config):
                     )
                 else:
                     st.warning(
-                        "KMDS から prop_x/prop_y が解決できませんでした "
-                        "(KMDS 無し or axes 情報欠落)。Starrydata 全ペアから "
-                        "手動選択します — その場合、軸と重ねデータの物理量が "
-                        "食い違う可能性があります。"
+                        "Couldn't resolve prop_x / prop_y from KMDS "
+                        "(no KMDS or missing axes info). Falling back to "
+                        "manual selection from all Starrydata pairs — "
+                        "the axes and overlay quantities may not match."
                     )
                     prop_pairs = (df_sd[["prop_x", "prop_y", "unit_x", "unit_y"]]
                                   .drop_duplicates()
@@ -4696,7 +4696,7 @@ def paper_to_wpda_tab(config):
                         for r in prop_pairs.itertuples()
                     ]
                     pick = st.selectbox(
-                        "対照するプロパティペア（Starrydata 側）",
+                        "Property pair to compare (Starrydata side)",
                         options=list(range(len(pair_opts))),
                         format_func=lambda i: pair_opts[i],
                         key="paper_wpda_sd_pair",
@@ -4710,19 +4710,19 @@ def paper_to_wpda_tab(config):
                 proj_breakdown = (sub.groupby("_project").size()
                                     .sort_values(ascending=False))
                 st.caption(
-                    f"既存カーブ: {len(sub):,} 本 "
-                    f"({sub['DOI'].nunique():,} 論文) / 内訳: "
+                    f"Existing curves: {len(sub):,} "
+                    f"({sub['DOI'].nunique():,} papers) / breakdown: "
                     + ", ".join(f"{p}:{n}" for p, n in proj_breakdown.items())
                 )
                 # Parse all existing curves into long-format (sampled)
                 max_curves = st.slider(
-                    "描画するカーブ数の上限 (多いほど重い)",
+                    "Max curves to plot (higher = slower)",
                     min_value=500, max_value=20000, value=5000, step=500,
                     key="paper_wpda_sd_max_curves",
                 )
                 if len(sub) > max_curves:
                     sub = sub.sample(max_curves, random_state=0)
-                    st.caption(f"⚠️ 多すぎるのでランダム {max_curves:,} 本に間引き")
+                    st.caption(f"⚠️ Too many; randomly downsampled to {max_curves:,}")
                 def _parse_arr(v):
                     try:
                         return _npx.array(_ast.literal_eval(v), dtype=float)
@@ -4775,15 +4775,15 @@ def paper_to_wpda_tab(config):
                         x=bg_df["x"], y=bg_df["y"],
                         mode="markers",
                         marker=dict(size=3, color="rgba(100,100,100,0.25)"),
-                        name=f"Starrydata ({len(bg_df):,} 点)",
+                        name=f"Starrydata ({len(bg_df):,} points)",
                         hovertext=bg_df["composition"]
                                     + "<br>" + bg_df["doi"],
                         hoverinfo="x+y+text",
                     ))
                     if overlay.empty:
                         st.info(
-                            "このプロパティペアに対応する今回の fig がありません。"
-                            "別のペアを選んでください。"
+                            "No fig in this session matches that property pair. "
+                            "Pick a different one."
                         )
                     # Overlay: one trace per (fig, sample_name)
                     for (fno, sn), sub2 in overlay.groupby(
@@ -4792,7 +4792,7 @@ def paper_to_wpda_tab(config):
                             x=sub2["x"], y=sub2["y"],
                             mode="markers+lines",
                             marker=dict(size=8, line=dict(width=1, color="#000")),
-                            name=f"今回 fig#{fno}: {sn}",
+                            name=f"This session fig#{fno}: {sn}",
                         ))
                     fig_cmp.update_layout(
                         xaxis_title=f"{sel.prop_x} ({sel.unit_x})",
@@ -4803,12 +4803,12 @@ def paper_to_wpda_tab(config):
                     )
                     st.plotly_chart(fig_cmp, use_container_width=True)
                 except Exception as e:
-                    st.error(f"plot 失敗: {e}")
+                    st.error(f"Plot failed: {e}")
 
                 # Log-axis options
                 log_col1, log_col2 = st.columns(2)
                 with log_col1:
-                    st.caption("対数軸にしたい場合は plotly 右上 → zoom 変更")
+                    st.caption("For log axes, use plotly's top-right zoom options")
                 with log_col2:
                     # Nearest-neighbor stats in current data region
                     if not overlay.empty and not bg_df.empty:
@@ -4820,8 +4820,8 @@ def paper_to_wpda_tab(config):
                         ]
                         n_papers = nearby["doi"].nunique()
                         st.caption(
-                            f"今回のデータ範囲内の既存点: {len(nearby):,} "
-                            f"({n_papers} 論文由来)"
+                            f"Existing points within your data range: {len(nearby):,} "
+                            f"(from {n_papers} papers)"
                         )
 
 
@@ -5341,7 +5341,7 @@ def _render_unit_sources_table(kmds: dict, title_suffix: str = "") -> None:
     import pandas as _pd_u
     figures = _ald_u._find_figures(kmds or {})
     if not figures:
-        st.caption("KMDS に figures[] が無いので unit 情報を出せません。")
+        st.caption("No figures[] in KMDS, so no unit info to show.")
         return
 
     def _q_term(q):
@@ -5385,18 +5385,18 @@ def _render_unit_sources_table(kmds: dict, title_suffix: str = "") -> None:
                 "graph": gid,
                 "property x": px,
                 "property y": py,
-                "unit x (決定)": ux,
+                "unit x (resolved)": ux,
                 "axis_label x": xla,
                 "caption x": xca,
                 "body x": xbo,
-                "unit y (決定)": uy,
+                "unit y (resolved)": uy,
                 "axis_label y": yla,
                 "caption y": yca,
                 "body y": ybo,
             })
 
     if not rows:
-        st.caption("KMDS に axes[] が見つかりません。")
+        st.caption("No axes[] found in KMDS.")
         return
 
     df_u = _pd_u.DataFrame(rows)
@@ -5406,13 +5406,13 @@ def _render_unit_sources_table(kmds: dict, title_suffix: str = "") -> None:
         vals = [v for v in (r[f"axis_label {pre}"], r[f"caption {pre}"],
                              r[f"body {pre}"]) if v]
         return len(set(vals)) > 1
-    df_u["⚠ 食違い x"] = df_u.apply(lambda r: _disagree_axis(r, "x"), axis=1)
-    df_u["⚠ 食違い y"] = df_u.apply(lambda r: _disagree_axis(r, "y"), axis=1)
+    df_u["⚠ mismatch x"] = df_u.apply(lambda r: _disagree_axis(r, "x"), axis=1)
+    df_u["⚠ mismatch y"] = df_u.apply(lambda r: _disagree_axis(r, "y"), axis=1)
 
-    st.markdown(f"#### 📏 グラフごとの unit 情報{title_suffix}")
+    st.markdown(f"#### 📏 Per-graph unit info{title_suffix}")
     st.caption(
-        "KMDS の `axis.unit_sources` から転記。食い違い (⚠) がある行は "
-        "人間が本文を見て `unit` を確定してください。"
+        "Copied from KMDS `axis.unit_sources`. For rows with a mismatch (⚠), "
+        "check the paper body and confirm the `unit` manually."
     )
     st.dataframe(df_u, use_container_width=True, hide_index=True, height=260)
 
@@ -5440,10 +5440,10 @@ def _render_unit_sources_table(kmds: dict, title_suffix: str = "") -> None:
                     "line_style": m.get("line_style") or "",
                 })
     if marker_rows:
-        st.markdown("#### 🎨 グラフごとの凡例マーカー (sample_markers)")
+        st.markdown("#### 🎨 Per-graph legend markers (sample_markers)")
         st.caption(
-            "KMDS `graph.sample_markers[]` から転記。wpd-auto 登録時の "
-            "自動サンプル割当に使われる。"
+            "Copied from KMDS `graph.sample_markers[]`. Used to auto-assign "
+            "samples when registering in wpd-auto."
         )
         df_m = _pd_u.DataFrame(marker_rows)
 
@@ -5558,12 +5558,12 @@ def _cleanup_orphans_for_paper(conn, paper_doi: str) -> dict:
 def data_browser_tab():
     """📊 Local accumulator browser — papers / samples / cross-paper plot."""
     st.subheader("📊 Data Browser (collected papers)")
-    st.caption(f"DB: `{_user_db_path()}` (サイドバーでユーザー切替可)")
+    st.caption(f"DB: `{_user_db_path()}` (switch users from the sidebar)")
     import ald_db, pandas as _pd, json as _jb
     try:
         conn = ald_db.connect(_user_db_path())
     except Exception as e:
-        st.error(f"DB 接続失敗: {e}")
+        st.error(f"DB connect failed: {e}")
         return
 
     # ── Audit log (append-only, read-only view) ──────────────────────
@@ -5571,7 +5571,7 @@ def data_browser_tab():
     # browser below so blocked / failed events (no paper row) still
     # surface. Hidden by default — most of the time the curator only
     # wants the paper view.
-    with st.expander("🧾 作業ログ (extraction_log)", expanded=False):
+    with st.expander("🧾 Work log (extraction_log)", expanded=False):
         try:
             log_df = conn.execute(
                 "SELECT ts, user, action, doi, license_status, "
@@ -5583,7 +5583,7 @@ def data_browser_tab():
             log_df = None
         if log_df is not None and not log_df.empty:
             _col1, _col2, _col3 = st.columns(3)
-            _col1.metric("rows (直近 500)", len(log_df))
+            _col1.metric("rows (last 500)", len(log_df))
             _col2.metric("users",
                           int(log_df["user"].nunique()))
             _col3.metric("blocked",
@@ -5595,13 +5595,13 @@ def data_browser_tab():
                 height=360,
             )
             st.download_button(
-                ":material/download: ログ CSV",
+                ":material/download: Log CSV",
                 data=log_df.to_csv(index=False).encode("utf-8"),
                 file_name=f"figharvest_log_{_current_user()}.csv",
                 mime="text/csv",
             )
         else:
-            st.caption("まだ記録がありません。")
+            st.caption("No records yet.")
 
     try:
         papers_df = conn.execute("""
@@ -5612,21 +5612,21 @@ def data_browser_tab():
             ORDER BY ingested_at DESC
         """).fetchdf()
     except Exception as e:
-        st.error(f"papers 取得失敗: {e}")
+        st.error(f"Failed to fetch papers: {e}")
         conn.close()
         return
 
     if papers_df.empty:
-        st.info("まだ論文が投入されていません。Paper → wpd-auto タブの "
-                "**📥 この論文のデータを DB に投入** ボタンから追加してください。")
+        st.info("No papers in the DB yet. Add some via the "
+                "**📥 Ingest this paper's data into the DB** button on the Paper → wpd-auto tab.")
         conn.close()
         return
 
     # Summary
     c1, c2, c3 = st.columns(3)
-    c1.metric("論文", f"{len(papers_df):,}")
-    c2.metric("sample", int(papers_df["n_samples"].sum()))
-    c3.metric("データ点", int(papers_df["n_points"].sum()))
+    c1.metric("Papers", f"{len(papers_df):,}")
+    c2.metric("Samples", int(papers_df["n_samples"].sum()))
+    c3.metric("Data points", int(papers_df["n_points"].sum()))
 
     st.markdown("### Paper List")
     st.dataframe(papers_df, use_container_width=True, hide_index=True,
@@ -5659,23 +5659,23 @@ def data_browser_tab():
         if orph_count > 0:
             cc1, cc2 = st.columns([3, 1])
             cc1.warning(
-                f"⚠️ 非 orphan と重複している orphan-* measurement が "
-                f"**{orph_count}** 件あります（過去に KMDS 無しで投入した残骸）。"
+                f"⚠️ **{orph_count}** orphan-* measurements overlap with non-orphan "
+                f"rows (leftover from past ingests without KMDS)."
             )
             if cc2.button(
-                f"🧹 orphan {orph_count} 件を掃除",
+                f"🧹 Clean up {orph_count} orphans",
                 key=f"db_cleanup_orphans_{paper_pick}",
                 use_container_width=True,
             ):
                 try:
                     summary = _cleanup_orphans_for_paper(conn, paper_pick)
                     st.success(
-                        f"✅ {summary['deleted_measurements']} measurements / "
-                        f"{summary['deleted_points']} points を削除しました"
+                        f"✅ Deleted {summary['deleted_measurements']} measurements / "
+                        f"{summary['deleted_points']} points"
                     )
                     st.rerun()
                 except Exception as e:
-                    st.error(f"掃除失敗: {type(e).__name__}: {e}")
+                    st.error(f"Cleanup failed: {type(e).__name__}: {e}")
 
         samples_df = conn.execute("""
             SELECT sample_local_id, name, mixing_type, description
@@ -5706,7 +5706,7 @@ def data_browser_tab():
                 _kmds_browser = _jb.loads(src_json_row[0])
                 _render_unit_sources_table(_kmds_browser)
             except Exception as e:
-                st.caption(f"unit_sources 読込失敗: {type(e).__name__}: {e}")
+                st.caption(f"unit_sources read failed: {type(e).__name__}: {e}")
 
         # Per-paper curve plot
         pts_df = conn.execute("""
@@ -5717,7 +5717,7 @@ def data_browser_tab():
         if not pts_df.empty:
             fig_opts = sorted(pts_df["fig"].unique().tolist())
             fig_pick = st.selectbox(
-                "fig を選択してプロット",
+                "Pick a fig to plot",
                 options=fig_opts,
                 format_func=lambda n: f"#{n}",
                 key="db_browser_fig_pick",
@@ -5777,7 +5777,7 @@ def _ai_kmds_extraction_section(ss):
     _picked = _hv_q[0] if _hv_q else None
     if _picked:
         _pk_doi = str(_picked.get("doi") or "").strip()
-        _pk_title = str(_picked.get("title") or "(無題)")
+        _pk_title = str(_picked.get("title") or "(untitled)")
         _pk_authors = str(_picked.get("authors") or "")
         _pk_year = str(_picked.get("year") or "")
         _pk_src = str(_picked.get("source") or "")
@@ -5842,7 +5842,7 @@ def _ai_kmds_extraction_section(ss):
                         ":material/open_in_new: Original Paper",
                         f"https://doi.org/{_pk_doi}",
                         use_container_width=True,
-                        help="doi.org を新タブで開く (PDF DL 用)",
+                        help="Open doi.org in a new tab (for PDF download)",
                     )
 
         # Step 1 との間に少し air を入れる。
@@ -5889,10 +5889,10 @@ def _ai_kmds_extraction_section(ss):
 
     # Drop zone が full-width、DOI 検出は裏で走らせて下に 1 行だけ表示。
     _pdf_up = st.file_uploader(
-        "📄 ここに論文 PDF をドロップ",
+        "📄 Drop your paper PDF here",
         type=["pdf"], key="_kmds_pdf_up_ai",
-        help="Paper → wpd-auto タブでアップロード済なら自動で読込。"
-             "ここで差し替えると両タブに反映。",
+        help="If you already uploaded it on the Paper → wpd-auto tab, it loads automatically. "
+             "Swapping it here updates both tabs.",
     )
     if _pdf_up is not None:
         ss["paper_wpda_pdf_bytes"] = _pdf_up.getvalue()
@@ -5914,7 +5914,7 @@ def _ai_kmds_extraction_section(ss):
     # DOI 自体を a タグにしてOriginal Paperへ飛ばす (別途リンクボタンは置かない)。
     if pdf_bytes_ai and _doi_auto:
         _src = ("Scopus" if _doi_preset else
-                "filename" if _doi_from_name else "PDF 本文")
+                "filename" if _doi_from_name else "PDF body")
         st.markdown(
             f"<small>📄 <code>{pdf_name_ai}</code> "
             f"({len(pdf_bytes_ai):,} bytes) &nbsp;·&nbsp; "
@@ -5928,7 +5928,7 @@ def _ai_kmds_extraction_section(ss):
         st.markdown(
             f"<small>📄 <code>{pdf_name_ai}</code> "
             f"({len(pdf_bytes_ai):,} bytes) &nbsp;·&nbsp; "
-            f"⚠ DOI を PDF 本文から検出できず — ライセンスは PDF 本文のみで判定"
+            f"⚠ Couldn't detect DOI from PDF body — license will be judged from PDF body only"
             f"</small>",
             unsafe_allow_html=True,
         )
@@ -5940,11 +5940,11 @@ def _ai_kmds_extraction_section(ss):
             f"<a href='https://doi.org/{_doi_auto}' target='_blank'>"
             f"<code>{_doi_auto}</code></a> "
             f"<span style='color:#888'>(Scopus)</span> &nbsp;·&nbsp; "
-            f"クリックでOriginal Paperを開いて PDF を DL</small>",
+            f"click to open the original paper and download the PDF</small>",
             unsafe_allow_html=True,
         )
     else:
-        st.caption("PDF をドロップすると DOI 自動検出")
+        st.caption("Drop a PDF and the DOI will be auto-detected")
 
     # ─── Step 2: Auto Checks (Data type / OA / License) ──────────────
     # Step 1 (PDF ドロップ) との間に大きな余白を入れて section 感を出す。
@@ -5961,12 +5961,12 @@ def _ai_kmds_extraction_section(ss):
 
     # OA + License judgments (computed first so Data type can gate on it).
     crossref_info = (_crossref_license(doi_input) if doi_input
-                     else {"status": "unknown", "reason": "DOI 未指定",
+                     else {"status": "unknown", "reason": "No DOI",
                            "publisher": "", "title": "",
                            "license_url": None})
     pdf_lic_info = (_pdf_license_from_bytes(pdf_bytes_ai)
                     if pdf_bytes_ai
-                    else {"status": "unknown", "reason": "PDF 未読込",
+                    else {"status": "unknown", "reason": "No PDF loaded",
                           "matched": []})
     reconciled = _reconcile_license(crossref_info, pdf_lic_info)
     _final_status = reconciled["status"]
@@ -5989,7 +5989,7 @@ def _ai_kmds_extraction_section(ss):
         exp_cache_key = f"_exp_judgment_{_exp_key_src}|{provider}|{model}"
         exp_result = ss.get(exp_cache_key)
         if exp_result is None:
-            with st.spinner("abstract を取得して判定中…"):
+            with st.spinner("Fetching abstract and judging…"):
                 exp_result = is_experimental_paper(
                     doi=doi_input, pdf_bytes=pdf_bytes_ai,
                     api_key=api_key, provider=provider, model=model,
@@ -6080,18 +6080,18 @@ def _ai_kmds_extraction_section(ss):
                 st.divider()
             st.markdown(
                 "**Rules**\n\n"
-                "**① CrossRef type で早期除外**\n"
-                "- `review-article` / `book-chapter` → 非実験 (medium)\n\n"
-                "**② LLM 分類** (Claude / Gemini に abstract のみ送信、PDF 本文は送らない)\n"
+                "**① Early reject by CrossRef type**\n"
+                "- `review-article` / `book-chapter` → non-experimental (medium)\n\n"
+                "**② LLM classification** (send abstract only to Claude / Gemini, never the PDF body)\n"
                 "- paper_type ∈ {experimental, review, theory_simulation, methods, other}\n"
-                "- `experimental` のみ合格\n\n"
-                "**③ キーワードヒューリスティック** (abstract / PDF 先頭 3 頁)\n"
-                "- 実験: synthesi / XRD / TEM / SEM / Raman / XPS / anneal 等\n"
-                "- レビュー: review / overview / recent progress 等\n"
-                "- 理論: DFT / first-principles / VASP / simulation 等\n"
-                "- 実験 ≥2 かつ最多 → 実験、レビュー ≥2 かつ最多 → レビュー、"
-                "弱ければデフォルト通過\n\n"
-                "**優先順**: ①CrossRef type → ②LLM → ③ヒューリスティック"
+                "- Only `experimental` passes\n\n"
+                "**③ Keyword heuristic** (abstract / first 3 pages of the PDF)\n"
+                "- Experimental: synthesi / XRD / TEM / SEM / Raman / XPS / anneal, etc.\n"
+                "- Review: review / overview / recent progress, etc.\n"
+                "- Theory: DFT / first-principles / VASP / simulation, etc.\n"
+                "- Experimental ≥2 and most hits → experimental; review ≥2 and most → review; "
+                "otherwise pass by default.\n\n"
+                "**Priority**: ① CrossRef type → ② LLM → ③ heuristic"
             )
         # Re-judge button — only meaningful after a judgment ran.
         if exp_result is not None:
@@ -6099,7 +6099,7 @@ def _ai_kmds_extraction_section(ss):
             with _btn:
                 if st.button(
                     "🔄 Re-judge", key=f"_exp_rerun_{_exp_key_src}",
-                    help="abstract / heuristic 再評価",
+                    help="Re-run abstract / heuristic judgment",
                     use_container_width=True,
                 ):
                     ss.pop(exp_cache_key, None)
@@ -6118,16 +6118,16 @@ def _ai_kmds_extraction_section(ss):
             else:
                 st.error(
                     f"🚫 **Non-OA** ({crossref_info.get('reason', '-')})  \n"
-                    "商用 LLM への送信をブロック"
+                    "Blocked from sending to commercial LLM"
                 )
         with st.expander("📋 Details", expanded=False):
             st.markdown(
                 "**Rules**\n\n"
-                "OA = CrossRef の license URL が存在、かつ "
-                "`closed` / `elsevier_tdm` / `unknown` / `error` 以外。  \n"
-                "PDF 本文スキャンと食い違う場合は `conflict` 扱い (ブロック)。\n\n"
-                "**PDF 本文未読込** → CrossRef 判定をそのまま採用  \n"
-                "**DOI 未指定** → PDF 本文のみで判定"
+                "OA = a CrossRef license URL exists and the status is not "
+                "`closed` / `elsevier_tdm` / `unknown` / `error`.  \n"
+                "If the PDF body scan disagrees, it's treated as `conflict` (blocked).\n\n"
+                "**No PDF body loaded** → use CrossRef judgment as-is  \n"
+                "**No DOI** → judge from PDF body only"
             )
 
     # License Check
@@ -6168,21 +6168,21 @@ def _ai_kmds_extraction_section(ss):
                 st.divider()
             st.markdown(
                 "**Rules**\n\n"
-                "**① CrossRef メタデータ** (`/works/{DOI}`)\n"
+                "**① CrossRef metadata** (`/works/{DOI}`)\n"
                 "- `creativecommons.org/licenses/by/{2.0|3.0|4.0}` → **CC BY** ✅\n"
                 "- `creativecommons.org/publicdomain/zero` → **CC0** ✅\n"
                 "- `by-nc[-sa|nd]` → **CC BY-NC** 🚫\n"
                 "- `by-sa` / `by-nd` → **CC BY-SA / BY-ND** 🚫\n"
                 "- `tdmrep-license` / `elsevier.com` → **Elsevier TDM** 🚫\n"
-                "- 情報無し → **unknown / closed** 🚫\n\n"
-                "**② PDF 本文スキャン** (PyMuPDF で先頭 2 ページ)\n"
+                "- No info → **unknown / closed** 🚫\n\n"
+                "**② PDF body scan** (first 2 pages via PyMuPDF)\n"
                 "- `CC0 / public domain` → CC0\n"
                 "- `CC[-]?BY[-]?NC` → BY-NC\n"
                 "- `CC[-]?BY[-]?SA / share-alike` → BY-SA\n"
                 "- `CC[-]?BY[-]?ND / no derivatives` → BY-ND\n"
                 "- `CC[-]?BY` → CC BY\n"
                 "- `all rights reserved` → closed\n\n"
-                "**合格条件**: `cc_by` または `cc0` のみ"
+                "**Pass condition**: `cc_by` or `cc0` only"
             )
 
     # ─── Step 3: Run Extraction ──────────────────────────────
@@ -6191,26 +6191,26 @@ def _ai_kmds_extraction_section(ss):
     _s3a, _s3b = st.columns([2, 1])
     with _s3a:
         st.caption(
-            f"プロバイダ: **{provider}** / モデル: `{model or '(未選択)'}`  "
-            "— サイドバーで変更可"
+            f"Provider: **{provider}** / model: `{model or '(not selected)'}`  "
+            "— change in the sidebar"
         )
         # Pre-flight checklist
         _checks = []
-        _checks.append(("API キー", bool(api_key)))
-        _checks.append(("モデル", bool(model)))
+        _checks.append(("API key", bool(api_key)))
+        _checks.append(("Model", bool(model)))
         _checks.append(("PDF", bool(pdf_bytes_ai)))
-        _checks.append(("OA/ライセンス", bool(license_ok)))
-        _checks.append(("実験論文", bool(experimental_ok)))
+        _checks.append(("OA / license", bool(license_ok)))
+        _checks.append(("Experimental paper", bool(experimental_ok)))
         _ok_cnt = sum(1 for _, ok in _checks if ok)
         _summary = " ".join(
             f"{'✅' if ok else '⬜'} {lab}" for lab, ok in _checks
         )
-        st.caption(f"準備状況 ({_ok_cnt}/{len(_checks)}): {_summary}")
+        st.caption(f"Ready status ({_ok_cnt}/{len(_checks)}): {_summary}")
     with _s3b:
         btn_disabled = not (api_key and pdf_bytes_ai and model
                              and license_ok and experimental_ok)
         _run_btn = st.button(
-            f"🚀 {provider} で抽出開始", key="paper_ai_run",
+            f"🚀 Start extraction with {provider}", key="paper_ai_run",
             type="primary", use_container_width=True, disabled=btn_disabled,
         )
     if _run_btn:
@@ -6262,12 +6262,12 @@ def _ai_kmds_extraction_section(ss):
             )
 
             t0 = _tg.time()
-            prog = st.progress(0.0, text=f"{provider} にリクエスト準備中…")
+            prog = st.progress(0.0, text=f"Preparing request to {provider}…")
             raw_out = ""
 
             if provider == "Gemini":
                 UP_BASE = "https://generativelanguage.googleapis.com"
-                prog.progress(0.1, text="PDF を Gemini Files API に送信中…")
+                prog.progress(0.1, text="Uploading PDF to Gemini Files API…")
                 up_r = _rq.post(
                     f"{UP_BASE}/upload/v1beta/files?key={api_key}",
                     headers={
@@ -6297,7 +6297,7 @@ def _ai_kmds_extraction_section(ss):
                     raise RuntimeError(f"Upload HTTP {put_r.status_code}: {put_r.text[:400]}")
                 file_uri = put_r.json()["file"]["uri"]
 
-                prog.progress(0.4, text=f"{model} で抽出中… (PDF {len(pdf_bytes_ai)/1024:.0f}KB)")
+                prog.progress(0.4, text=f"Extracting with {model}… (PDF {len(pdf_bytes_ai)/1024:.0f}KB)")
                 url = (f"https://generativelanguage.googleapis.com/v1beta/"
                        f"models/{model}:generateContent?key={api_key}")
                 body = {
@@ -6318,7 +6318,7 @@ def _ai_kmds_extraction_section(ss):
                         break
                     wait = 15 * (2 ** attempt)
                     prog.progress(0.4,
-                        text=f"モデル過負荷 (503)、{wait}s 待って再試行 (attempt {attempt+1}/4)…")
+                        text=f"Model overloaded (503), waiting {wait}s to retry (attempt {attempt+1}/4)…")
                     _tg.sleep(wait)
                 if r.status_code != 200:
                     raise RuntimeError(f"HTTP {r.status_code}: {r.text[:500]}")
@@ -6326,10 +6326,10 @@ def _ai_kmds_extraction_section(ss):
                 try:
                     raw_out = data["candidates"][0]["content"]["parts"][0]["text"]
                 except (KeyError, IndexError):
-                    raise RuntimeError(f"予期しないレスポンス: {str(data)[:500]}")
+                    raise RuntimeError(f"Unexpected response: {str(data)[:500]}")
 
             else:  # Claude (streaming SSE)
-                prog.progress(0.3, text=f"{model} で抽出中… (PDF {len(pdf_bytes_ai)/1024:.0f}KB)")
+                prog.progress(0.3, text=f"Extracting with {model}… (PDF {len(pdf_bytes_ai)/1024:.0f}KB)")
                 pdf_b64 = _b64g.b64encode(pdf_bytes_ai).decode("ascii")
                 url = "https://api.anthropic.com/v1/messages"
                 # Stream the response so the TCP connection stays active
@@ -6393,8 +6393,8 @@ def _ai_kmds_extraction_section(ss):
                                     _chars = sum(len(p) for p in pieces)
                                     prog.progress(
                                         0.5,
-                                        text=(f"{model} で抽出中… "
-                                              f"({_chars/1024:.1f}KB 受信)"),
+                                        text=(f"Extracting with {model}… "
+                                              f"({_chars/1024:.1f}KB received)"),
                                     )
                                     last_prog_update = _now
                         elif etype == "message_delta":
@@ -6427,8 +6427,8 @@ def _ai_kmds_extraction_section(ss):
                             r.close()
                             wait = 20 * (2 ** attempt)
                             prog.progress(0.3,
-                                text=f"レート/過負荷 ({r.status_code})、"
-                                     f"{wait}s 待って再試行…")
+                                text=f"Rate limit / overload ({r.status_code}), "
+                                     f"waiting {wait}s to retry…")
                             _tg.sleep(wait)
                             continue
                         if r.status_code != 200:
@@ -6451,31 +6451,30 @@ def _ai_kmds_extraction_section(ss):
                         _last_conn_err = _ce
                         wait = 20 * (2 ** attempt)
                         prog.progress(0.3,
-                            text=f"接続切断 ({type(_ce).__name__})、"
-                                 f"{wait}s 待って再試行 "
+                            text=f"Connection dropped ({type(_ce).__name__}), "
+                                 f"waiting {wait}s to retry "
                                  f"(attempt {attempt+1}/4)…")
                         _tg.sleep(wait)
                         continue
                 if raw_out is None:
                     raise RuntimeError(
-                        f"接続再試行 4 回全失敗: "
+                        f"All 4 connection retries failed: "
                         f"{type(_last_conn_err).__name__}: {_last_conn_err}"
                         if _last_conn_err else
-                        "ストリーム取得失敗 (詳細不明)"
+                        "Stream fetch failed (no details)"
                     )
                 if stop_reason == "max_tokens":
                     st.warning(
-                        f"⚠️ Claude が max_tokens 上限 "
-                        f"({body['max_tokens']}, 使用 {out_tokens}) に達し、"
-                        f"応答が途中で打ち切られました。この後 JSON パース "
-                        f"失敗します。PDF を分割するか、プロンプトを "
-                        f"縮約してください。"
+                        f"⚠️ Claude hit the max_tokens limit "
+                        f"({body['max_tokens']}, used {out_tokens}), so the "
+                        f"response was cut off. JSON parsing below will fail. "
+                        f"Split the PDF or shorten the prompt."
                     )
                 ss["paper_ai_stop_reason"] = stop_reason
                 ss["paper_ai_output_tokens"] = out_tokens
 
             elapsed_ai = _tg.time() - t0
-            prog.progress(1.0, text=f"完了 ({elapsed_ai:.1f}s)")
+            prog.progress(1.0, text=f"Done ({elapsed_ai:.1f}s)")
             ss["paper_ai_raw"] = raw_out
             ss["paper_ai_elapsed"] = elapsed_ai
             ss["paper_ai_provider_used"] = provider
@@ -6499,7 +6498,7 @@ def _ai_kmds_extraction_section(ss):
             except Exception:
                 pass
         except Exception as e:
-            st.error(f"失敗: {type(e).__name__}: {e}")
+            st.error(f"Failed: {type(e).__name__}: {e}")
             try:
                 import ald_db as _ald_log
                 _ald_log.log_action(
@@ -6517,20 +6516,20 @@ def _ai_kmds_extraction_section(ss):
     if "paper_ai_raw" in ss:
         st.success(
             f"{ss.get('paper_ai_provider_used','?')} / "
-            f"{ss.get('paper_ai_model_used','?')} 抽出完了 "
-            f"(所要 {ss.get('paper_ai_elapsed', 0):.1f}s)"
+            f"{ss.get('paper_ai_model_used','?')} extraction done "
+            f"(took {ss.get('paper_ai_elapsed', 0):.1f}s)"
         )
 
     # Editable textarea showing the raw extracted JSON. Users can also
     # paste a JSON they got from somewhere else and the downstream UI
     # (review, DB ingest, Section 5 overlay) will pick it up.
     kmds_json_text = st.text_area(
-        "抽出結果 JSON",
+        "Extraction result (JSON)",
         value=ss.get("paper_ai_raw", ""),
         height=200,
         key="paper_claudeproj_json_text",
         placeholder='{\n  "metadata": {...},\n  "materials": [...]\n}',
-        help="AI 抽出結果がここに入ります。手持ちの JSON を貼り付けることもできます。",
+        help="The AI extraction result lands here. You can also paste in your own JSON.",
     )
     if kmds_json_text.strip():
         import json as _j
@@ -6538,13 +6537,13 @@ def _ai_kmds_extraction_section(ss):
         try:
             parsed_kmds = _j.loads(kmds_json_text)
         except Exception as e:
-            st.error(f"JSON パース失敗: {e}")
+            st.error(f"JSON parse failed: {e}")
         # Auto-save whenever the textarea round-trips (user paste,
         # Streamlit's text_area writes to session_state automatically).
         _save_session_cache(ss, ss.get("paper_wpda_pdf_bytes", b""))
         if parsed_kmds is not None:
             st.download_button(
-                "⬇️ JSON をダウンロード",
+                "⬇️ Download JSON",
                 data=_j.dumps(parsed_kmds, ensure_ascii=False, indent=2
                               ).encode("utf-8"),
                 file_name="kmds.json",
@@ -6737,7 +6736,7 @@ def vlm_kmds_tab():
         try:
             _kmds_review_render(json.loads(raw_json))
         except Exception as e:
-            st.warning(f"KMDS JSON パース失敗: {e}")
+            st.warning(f"KMDS JSON parse failed: {e}")
 
     # ── KMDS vocabulary lookup (only advanced tool worth keeping) ──
     # Lets the curator check in advance whether a property name is on
@@ -6745,10 +6744,10 @@ def vlm_kmds_tab():
     # Kept outside the Paper → wpd-auto flow but inside the KMDS tab
     # so it's one click away.
     st.divider()
-    with st.expander("🔍 KMDS 語彙チェック", expanded=False):
+    with st.expander("🔍 KMDS vocabulary check", expanded=False):
         st.caption(
-            "既知プロパティ名が KMDS 公式語彙にあるか / extension として "
-            "追加されるかの事前確認。"
+            "Check whether a known property name is in the official KMDS "
+            "vocabulary or will be added as an extension."
         )
         try:
             import kmds_vocab
@@ -6758,7 +6757,7 @@ def vlm_kmds_tab():
             vocab_ok = False
         if vocab_ok:
             q = st.text_input(
-                "プロパティ名",
+                "Property name",
                 placeholder="e.g. Seebeck coefficient, Discharge capacity",
                 key="kmds_vocab_query",
             )
@@ -6772,12 +6771,12 @@ def vlm_kmds_tab():
                         f"**{match}** ({icon}) · default unit: `{unit}`")
                 else:
                     st.warning(
-                        f"'{q}' は KMDS 語彙にありません。"
-                        "初回使用時に extension として作成されます。"
+                        f"'{q}' isn't in the KMDS vocabulary. "
+                        "It'll be created as an extension on first use."
                     )
         else:
-            st.info("KMDS 語彙が読み込めません "
-                    "(ncmrd_schema_tanaka.json 欠落?)")
+            st.info("Can't load KMDS vocabulary "
+                    "(ncmrd_schema_tanaka.json missing?)")
 
 
 def _render_scopus_harvest_queue():

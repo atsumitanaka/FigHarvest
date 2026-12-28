@@ -283,9 +283,9 @@ if not _csv_bytes:
         _csv_name = _n
 
 with st.expander(
-    (f":material/upload_file: アップロード済: `{_csv_name}` "
-     "(別の CSV に差し替えるにはここを展開)" if _csv_bytes
-     else ":material/upload_file: Scopus CSV をアップロード"),
+    (f":material/upload_file: Uploaded: `{_csv_name}` "
+     "(expand to swap in a different CSV)" if _csv_bytes
+     else ":material/upload_file: Upload Scopus CSV"),
     expanded=not _csv_bytes,
 ):
     uploaded = st.file_uploader(
@@ -293,8 +293,8 @@ with st.expander(
         type=["csv"],
         key="_scopus_csv_uploader",
         help="A Scopus export (Export > CSV) that includes the Abstract column. "
-             "アップロードした CSV はユーザーごとに保存され、次回アプリを "
-             "開いたときに自動で復元されます。",
+             "The uploaded CSV is saved per user and restored automatically "
+             "the next time you open the app.",
     )
     if uploaded is not None:
         _new_bytes = uploaded.getvalue()
@@ -319,7 +319,7 @@ with st.expander(
             _csv_name = uploaded.name
             st.rerun()
     if _csv_bytes and st.button(
-        ":material/delete: CSV をクリアしてやり直す",
+        ":material/delete: Clear CSV and start over",
         key="_scopus_csv_clear",
         type="secondary",
     ):
@@ -375,11 +375,11 @@ if "DOI" in filtered.columns and filtered["DOI"].notna().sum() > 0:
         from license_utils import _crossref_license as _lic_fn
         prog = st.progress(
             0.0,
-            text=f"CrossRef 問い合わせ中 (0/{len(_missing)})…")
+            text=f"Querying CrossRef (0/{len(_missing)})…")
         for i, d in enumerate(_missing, 1):
             _lic_results[d] = _lic_fn(d)
             prog.progress(i / len(_missing),
-                          text=f"CrossRef 問い合わせ中 "
+                          text=f"Querying CrossRef "
                                f"({i}/{len(_missing)})…")
         prog.empty()
         st.session_state["_scopus_license_results"] = _lic_results
@@ -414,8 +414,8 @@ if "DOI" in filtered.columns and filtered["DOI"].notna().sum() > 0:
 # CSV アップ直下に即表示。件数表示はヘッダに小さく埋め込むだけ。
 st.markdown(
     f"<div style='margin-top:0.3rem'><b>Paper List</b> "
-    f"<small style='color:#888'>{len(filtered)} 件 "
-    f"(実験 {_n_experimental} / 全 {total} 件中)</small></div>",
+    f"<small style='color:#888'>{len(filtered)} papers "
+    f"(experimental {_n_experimental} / total {total})</small></div>",
     unsafe_allow_html=True,
 )
 
@@ -464,7 +464,7 @@ _page = min(_page, _n_pages - 1)
 if len(filtered) > PAGE_SIZE:
     _pc1, _pc2, _pc3 = st.columns([1, 3, 1])
     with _pc1:
-        if st.button(":material/chevron_left: 前", key="_scopus_prev",
+        if st.button(":material/chevron_left: Prev", key="_scopus_prev",
                      disabled=(_page == 0), use_container_width=True):
             _ss["_scopus_page"] = max(0, _page - 1)
             st.rerun()
@@ -474,11 +474,11 @@ if len(filtered) > PAGE_SIZE:
         st.markdown(
             f"<div style='text-align:center;padding-top:6px'>"
             f"Page <b>{_page+1}</b> / {_n_pages} &nbsp; "
-            f"<small>({_start}–{_end} 件)</small></div>",
+            f"<small>({_start}–{_end})</small></div>",
             unsafe_allow_html=True,
         )
     with _pc3:
-        if st.button("次 :material/chevron_right:", key="_scopus_next",
+        if st.button("Next :material/chevron_right:", key="_scopus_next",
                      disabled=(_page >= _n_pages - 1), use_container_width=True):
             _ss["_scopus_page"] = min(_n_pages - 1, _page + 1)
             st.rerun()
@@ -496,7 +496,7 @@ for _idx, row in _page_rows.iterrows():
     _lic_text = str(row.get("license", "") or "")
     _lic_ver = str(row.get("license_ver", "") or "")
     _cat = str(row.get("category", "") or "")
-    _title = str(row.get("Title", "") or "") or "(無題)"
+    _title = str(row.get("Title", "") or "") or "(untitled)"
     _authors = str(row.get("Authors", "") or "")
     _source = str(row.get("Source title", "") or "")
     _year = str(row.get("Year", "") or "")
@@ -547,7 +547,7 @@ for _idx, row in _page_rows.iterrows():
                 if _doi_url:
                     st.link_button(":material/open_in_new: Original Paper", _doi_url,
                                    use_container_width=True,
-                                   help="doi.org を新タブで開く")
+                                   help="Open doi.org in a new tab")
                 else:
                     st.button(":material/open_in_new: Original Paper",
                               key=f"_sc_nodoi_{_idx}",
@@ -559,12 +559,12 @@ for _idx, row in _page_rows.iterrows():
                              use_container_width=True,
                              type=("primary" if _is_extractable
                                    else "secondary"),
-                             help=("この論文を Harvest で開く "
-                                   "(DOI プリセット済の Step 1 が表示されます)。"
-                                   "PDF はOriginal Paperから DL して "
-                                   "Step 1 のドロップゾーンへ。"
+                             help=("Open this paper in Harvest "
+                                   "(Step 1 opens with the DOI preset). "
+                                   "Download the PDF from Original Paper "
+                                   "and drop it into Step 1."
                                    if _is_extractable else
-                                   "CC BY / CC0 以外は商用 LLM へ投入不可")):
+                                   "Only CC BY / CC0 can be sent to a commercial LLM")):
                     _p = {
                         "doi": _doi_bare,
                         "title": _title[:200],
@@ -589,10 +589,10 @@ for _idx, row in _page_rows.iterrows():
                         try:
                             st.switch_page(_hv_page)
                         except Exception:
-                            st.toast("Harvest を左サイドバーから開いてください",
+                            st.toast("Open Harvest from the left sidebar",
                                      icon="🗂")
                     else:
-                        st.toast("Harvest を左サイドバーから開いてください",
+                        st.toast("Open Harvest from the left sidebar",
                                  icon="🗂")
             with _b3:
                 _open_key = f"_sc_open_{_idx}"
@@ -634,7 +634,7 @@ for _idx, row in _page_rows.iterrows():
 # ── 生 table 表示 (旧 UI) ─────────────────────────────────────
 # Kept as a fallback for sort / column-filter / copy-paste workflows
 # that cards don't support. Collapsed by default.
-with st.expander(":material/table_chart: 生テーブル (dataframe view)",
+with st.expander(":material/table_chart: Raw table (dataframe view)",
                  expanded=False):
     preferred_order = [
         "category", "license", "license_ver", "comp_hits", "exp_hits",
@@ -688,38 +688,37 @@ if _excluded_df is not None and len(_excluded_df) > 0 \
         and "Title" in _excluded_df.columns:
     st.divider()
     st.subheader(
-        f":material/search: License で外れた {len(_excluded_df)} 論文を "
-        "arXiv で同タイトル検索"
+        f":material/search: Search arXiv by title for the {len(_excluded_df)} "
+        "papers excluded by license"
     )
     st.caption(
-        "Closed / CC BY-NC* などで除外された論文も、著者が同じ原稿を "
-        "arXiv に Green OA として置いているケースが多いです。タイトルで "
-        "arXiv を検索し、プレプリントが見つかったものは PDF/abs リンクを "
-        "表示します (結果は 24h キャッシュ、arXiv terms に従い 1 件 3 秒 "
-        "のスロットルを入れています)。"
+        "Papers kicked out as Closed / CC BY-NC* etc. often have the same "
+        "manuscript on arXiv as Green OA by the author. This searches arXiv "
+        "by title and shows PDF/abs links for any preprint found "
+        "(results cached for 24h; throttled to 1 request / 3s per arXiv terms)."
     )
 
     _ax_c1, _ax_c2, _ax_c3 = st.columns([1, 1, 3])
     with _ax_c1:
         _ax_max_n = st.number_input(
-            "最大検索件数",
+            "Max searches",
             min_value=1,
             max_value=int(min(100, len(_excluded_df))),
             value=int(min(20, len(_excluded_df))),
             step=1,
             key="_scopus_arxiv_max_n",
-            help="arXiv リクエスト回数の上限 (3 秒間隔で回すため N 件 ≒ 3N 秒)",
+            help="Upper bound on arXiv requests (3s between calls, so N items ≈ 3N seconds)",
         )
     with _ax_c2:
         _ax_min_score = st.slider(
-            "ヒット最低一致度",
+            "Min match score",
             min_value=0.0, max_value=1.0, value=0.5, step=0.05,
             key="_scopus_arxiv_min_score",
-            help="Jaccard (タイトル単語集合) で絞込み。別論文の混入を抑える。",
+            help="Filter by Jaccard similarity of title word sets to avoid matching the wrong paper.",
         )
     with _ax_c3:
         _ax_fetch = st.button(
-            ":material/download: arXiv タイトル検索を実行",
+            ":material/download: Run arXiv title search",
             use_container_width=True,
             type="secondary",
         )
@@ -732,20 +731,20 @@ if _excluded_df is not None and len(_excluded_df) > 0 \
         _targets = _excluded_df.head(int(_ax_max_n)).copy()
         _results = {}
         prog = st.progress(0.0,
-                           text=f"arXiv 検索中 (0/{len(_targets)})…")
+                           text=f"Searching arXiv (0/{len(_targets)})…")
         for i, (_, row) in enumerate(_targets.iterrows(), 1):
             title = str(row.get("Title", "") or "").strip()
             if not title:
                 continue
             _results[title] = _arxiv_search_by_title(title)
             prog.progress(i / len(_targets),
-                          text=f"arXiv 検索中 ({i}/{len(_targets)})…")
+                          text=f"Searching arXiv ({i}/{len(_targets)})…")
             # arXiv terms: no more than ~1 req / 3s per client.
             if i < len(_targets):
                 time.sleep(3.0)
         prog.empty()
         st.session_state["_scopus_arxiv_results"] = _results
-        st.success(f"✅ {len(_results)} タイトルの arXiv 検索完了")
+        st.success(f"✅ Finished arXiv search for {len(_results)} titles")
 
     _ax_results = st.session_state.get("_scopus_arxiv_results", {})
     if _ax_results:
@@ -800,9 +799,9 @@ if _excluded_df is not None and len(_excluded_df) > 0 \
         df_ax = _pdax.DataFrame(rows_ax)
         n_match = int((df_ax["arXiv status"] == "match").sum())
         m1, m2, m3 = st.columns(3)
-        m1.metric("マッチ", n_match)
-        m2.metric("閾値未満", int((df_ax["arXiv status"] == "below_threshold").sum()))
-        m3.metric("ヒット無し",
+        m1.metric("Matched", n_match)
+        m2.metric("Below threshold", int((df_ax["arXiv status"] == "below_threshold").sum()))
+        m3.metric("No hits",
                    int(df_ax["arXiv status"].isin(
                        ["no_match", "error"]).sum()))
         st.dataframe(
@@ -816,7 +815,7 @@ if _excluded_df is not None and len(_excluded_df) > 0 \
                 "arXiv title": st.column_config.TextColumn(
                     "arXiv title", width="large"),
                 "match": st.column_config.NumberColumn(
-                    "一致度", format="%.2f", width="small"),
+                    "match", format="%.2f", width="small"),
                 "abs": st.column_config.LinkColumn(
                     "abs", display_text="abs", width="small"),
                 "pdf": st.column_config.LinkColumn(
@@ -824,7 +823,7 @@ if _excluded_df is not None and len(_excluded_df) > 0 \
             },
         )
         st.download_button(
-            ":material/download: arXiv ヒット CSV",
+            ":material/download: arXiv hits CSV",
             data=df_ax.to_csv(index=False).encode("utf-8-sig"),
             file_name="scopus_arxiv_fallback.csv",
             mime="text/csv",

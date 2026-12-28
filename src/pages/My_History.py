@@ -116,8 +116,8 @@ def _fetch_figures_for_doi(doi: str) -> list[dict]:
 
 st.title(":material/history: My History")
 st.caption(
-    "自分の作業履歴 (extraction_log) をフィルタ・確認・ダウンロードできます。"
-    "記録は認証済みログインユーザーごとに別 DB ファイルで管理されます。"
+    "Filter, inspect, and download your own work history (extraction_log). "
+    "Records are kept in a separate DB file per authenticated login user."
 )
 
 _user = _current_user()
@@ -127,7 +127,7 @@ _db_exists = os.path.exists(_db)
 # Header: identity + DB info + logout
 _h1, _h2, _h3, _h4 = st.columns([2, 2, 1, 1])
 with _h1:
-    st.markdown(f"**ログインユーザー**: `{_user}`")
+    st.markdown(f"**Login user**: `{_user}`")
 with _h2:
     st.markdown(f"**DB**: `{_db}`")
 with _h3:
@@ -143,18 +143,18 @@ with _h4:
         'style="display:block;text-align:center;padding:0.4em 0.8em;'
         'margin-top:0.5em;border:1px solid #ccc;border-radius:0.4em;'
         'background:#fafafa;color:#333;text-decoration:none;'
-        'font-size:0.88em;">🚪 ログアウト</a>',
+        'font-size:0.88em;">🚪 Logout</a>',
         unsafe_allow_html=True,
     )
 
 if ald_db is None:
-    st.error("`ald_db` モジュールを import できませんでした。アプリ構成を確認してください。")
+    st.error("Couldn't import the `ald_db` module. Check the app setup.")
     st.stop()
 
 if not _db_exists:
     st.info(
-        "まだ DB ファイルがありません。FigHarvest ページで何か抽出を行うと "
-        f"`{_db}` が作成され、ここに履歴が蓄積されます。"
+        "No DB file yet. Run any extraction on the FigHarvest page and "
+        f"`{_db}` will be created — your history will accumulate here."
     )
     st.stop()
 
@@ -170,11 +170,11 @@ try:
     finally:
         conn.close()
 except Exception as e:
-    st.error(f"ログ読み込み失敗: {type(e).__name__}: {e}")
+    st.error(f"Failed to load log: {type(e).__name__}: {e}")
     st.stop()
 
 if log_df.empty:
-    st.info("まだ記録がありません。FigHarvest で抽出・OA判定・DB投入などを行うと記録されます。")
+    st.info("No records yet. Running extraction / OA check / DB ingest in FigHarvest will log entries here.")
     st.stop()
 
 # Normalize ts for filtering
@@ -184,14 +184,14 @@ except Exception:
     pass
 
 st.markdown("---")
-st.subheader(":material/filter_alt: フィルタ")
+st.subheader(":material/filter_alt: Filter")
 
 _f1, _f2, _f3, _f4 = st.columns([1, 1, 1, 2])
 
 with _f1:
     _period = st.selectbox(
-        "期間",
-        ["過去7日", "過去30日", "過去90日", "全期間", "カスタム"],
+        "Period",
+        ["Last 7 days", "Last 30 days", "Last 90 days", "All time", "Custom"],
         index=1,
         key="_hist_period",
     )
@@ -202,7 +202,7 @@ with _f2:
     )
     _action = st.selectbox(
         "action",
-        ["全て"] + _action_values,
+        ["All"] + _action_values,
         index=0,
         key="_hist_action",
     )
@@ -213,41 +213,41 @@ with _f3:
     )
     _provider = st.selectbox(
         "provider",
-        ["全て"] + _provider_values,
+        ["All"] + _provider_values,
         index=0,
         key="_hist_provider",
     )
 
 with _f4:
     _doi_query = st.text_input(
-        "DOI 部分一致 (大文字小文字無視)",
+        "DOI contains (case-insensitive)",
         value="",
         key="_hist_doi",
     )
 
 _now = pd.Timestamp.now()
 
-if _period == "カスタム":
+if _period == "Custom":
     _c1, _c2 = st.columns(2)
     with _c1:
         _d1 = st.date_input(
-            "開始日",
+            "Start date",
             value=(_now - pd.Timedelta(days=7)).date(),
             key="_hist_custom_start",
         )
     with _c2:
         _d2 = st.date_input(
-            "終了日",
+            "End date",
             value=_now.date(),
             key="_hist_custom_end",
         )
     _since = pd.Timestamp(_d1)
     _until = pd.Timestamp(_d2) + pd.Timedelta(days=1)
-elif _period == "全期間":
+elif _period == "All time":
     _since = None
     _until = None
 else:
-    _days_map = {"過去7日": 7, "過去30日": 30, "過去90日": 90}
+    _days_map = {"Last 7 days": 7, "Last 30 days": 30, "Last 90 days": 90}
     _since = _now - pd.Timedelta(days=_days_map[_period])
     _until = None
 
@@ -256,9 +256,9 @@ if _since is not None:
     filtered = filtered[filtered["ts"] >= _since]
 if _until is not None:
     filtered = filtered[filtered["ts"] < _until]
-if _action != "全て":
+if _action != "All":
     filtered = filtered[filtered["action"] == _action]
-if _provider != "全て":
+if _provider != "All":
     filtered = filtered[filtered["provider"] == _provider]
 if _doi_query:
     filtered = filtered[
@@ -266,24 +266,24 @@ if _doi_query:
     ]
 
 st.markdown("---")
-st.subheader(f":material/list: ログ一覧 ({len(filtered)} / {len(log_df)} rows)")
+st.subheader(f":material/list: Log list ({len(filtered)} / {len(log_df)} rows)")
 
 _m1, _m2, _m3, _m4 = st.columns(4)
-_m1.metric("表示中", len(filtered))
-_m2.metric("成功 (ai_extract_ok)",
+_m1.metric("Showing", len(filtered))
+_m2.metric("Success (ai_extract_ok)",
             int((filtered["action"] == "ai_extract_ok").sum()))
-_m3.metric("失敗 (ai_extract_fail)",
+_m3.metric("Fail (ai_extract_fail)",
             int((filtered["action"] == "ai_extract_fail").sum()))
 _m4.metric("blocked (license_blocked)",
             int((filtered["action"] == "license_blocked").sum()))
 
 if filtered.empty:
-    st.info("条件に一致する記録がありません。フィルタを緩めてください。")
+    st.info("No records match the filter. Loosen the conditions.")
 else:
     _PAGE_SIZE = 50
     _total_pages = max(1, (len(filtered) + _PAGE_SIZE - 1) // _PAGE_SIZE)
     _page = st.number_input(
-        f"ページ (1 〜 {_total_pages})",
+        f"Page (1 — {_total_pages})",
         min_value=1,
         max_value=_total_pages,
         value=1,
@@ -322,7 +322,7 @@ else:
         _row = _page_df.iloc[_selected_idx]
         with st.container(border=True):
             st.markdown(
-                f"**:material/description: 行 #{_start + _selected_idx + 1} の詳細**"
+                f"**:material/description: Details for row #{_start + _selected_idx + 1}**"
             )
             _d1, _d2 = st.columns(2)
             with _d1:
@@ -351,29 +351,29 @@ else:
                     if _parsed:
                         st.json(_parsed, expanded=True)
                     else:
-                        st.caption("(空の details)")
+                        st.caption("(empty details)")
                 except Exception:
-                    st.code(str(_raw) or "(なし)", language="text")
+                    st.code(str(_raw) or "(none)", language="text")
 
             with _tab_kmds:
                 _pdf_hash_val = _safe(_row.get("pdf_hash"))
                 if _pdf_hash_val == "-":
                     st.caption(
-                        "この記録には pdf_hash がありません "
-                        "(license_blocked など PDF 送信前のアクション)。"
+                        "This record has no pdf_hash "
+                        "(pre-PDF-upload action like license_blocked)."
                     )
                 else:
                     _cache = _load_session_cache_for(_pdf_hash_val)
                     if _cache is None:
                         st.caption(
                             f"session_cache/{_user}/{_pdf_hash_val}.json "
-                            "が見つかりません（別 PDF として再アップロード、"
-                            "または session_cache 削除済み）。"
+                            "not found (re-uploaded as a different PDF, "
+                            "or session_cache already deleted)."
                         )
                     else:
                         _kmds_text = _cache.get("paper_claudeproj_json_text") or ""
                         if not _kmds_text.strip():
-                            st.caption("この session_cache に KMDS JSON が含まれていません。")
+                            st.caption("This session_cache has no KMDS JSON.")
                         else:
                             try:
                                 _kmds_obj = json.loads(_kmds_text)
@@ -393,16 +393,16 @@ else:
             with _tab_figs:
                 _doi_val = _safe(_row.get("doi"))
                 if _doi_val == "-":
-                    st.caption("この記録には DOI がありません。figure は DB に紐づいていません。")
+                    st.caption("This record has no DOI, so no figures are linked in the DB.")
                 else:
                     _figs = _fetch_figures_for_doi(_doi_val)
                     if not _figs:
                         st.caption(
-                            f"DOI `{_doi_val}` の measurements に "
-                            "figure_image BLOB が保存されていません。"
+                            f"No figure_image BLOB stored in measurements "
+                            f"for DOI `{_doi_val}`."
                         )
                     else:
-                        st.caption(f"{len(_figs)} 枚の figure 画像")
+                        st.caption(f"{len(_figs)} figure images")
                         for _i, _f in enumerate(_figs):
                             _c1, _c2 = st.columns([3, 1])
                             with _c1:
@@ -427,7 +427,7 @@ else:
                                 )
 
 st.markdown("---")
-st.subheader(":material/download: ダウンロード")
+st.subheader(":material/download: Download")
 
 _dl1, _dl2, _dl3 = st.columns(3)
 
@@ -435,7 +435,7 @@ _stamp = _now.strftime("%Y%m%d_%H%M%S")
 
 with _dl1:
     st.download_button(
-        ":material/download: フィルタ結果 CSV",
+        ":material/download: Filtered CSV",
         data=filtered.to_csv(index=False).encode("utf-8"),
         file_name=f"history_{_user}_filtered_{_stamp}.csv",
         mime="text/csv",
@@ -445,7 +445,7 @@ with _dl1:
 
 with _dl2:
     st.download_button(
-        ":material/download: 全期間 CSV",
+        ":material/download: All-time CSV",
         data=log_df.to_csv(index=False).encode("utf-8"),
         file_name=f"history_{_user}_all_{_now.strftime('%Y%m%d')}.csv",
         mime="text/csv",
@@ -458,11 +458,11 @@ with _dl3:
         log_df.to_parquet(_buf, index=False)
         _buf.seek(0)
         st.download_button(
-            ":material/download: 全期間 Parquet",
+            ":material/download: All-time Parquet",
             data=_buf.getvalue(),
             file_name=f"history_{_user}_all_{_now.strftime('%Y%m%d')}.parquet",
             mime="application/octet-stream",
             use_container_width=True,
         )
     except Exception as e:
-        st.caption(f"Parquet 書き出し失敗: {type(e).__name__}: {e}")
+        st.caption(f"Parquet export failed: {type(e).__name__}: {e}")

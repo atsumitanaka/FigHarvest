@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>ログアウト — FigHarvest</title>
+<title>Logout — FigHarvest</title>
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", sans-serif;
          max-width: 640px; margin: 4em auto; padding: 2em; background: #f5f5f5; color: #333; }
@@ -24,21 +24,21 @@
 </head>
 <body>
 <div class="card">
-<h1>🚪 ログアウトしました</h1>
-<p>Basic 認証は仕様上、サーバー側からブラウザのキャッシュを完全に無効化することができません。
-   このため<strong>確実にログアウトするには、以下のいずれか</strong>を実行してください:</p>
+<h1>🚪 You're logged out</h1>
+<p>Basic auth doesn't let the server fully invalidate the browser's cached credentials.
+   To <strong>make sure you're really logged out</strong>, do one of the following:</p>
 <ul>
-  <li>このサイト <code>figharvest.starrydata2.org</code> の<strong>すべてのタブ・ウィンドウを閉じる</strong></li>
-  <li>ブラウザを<strong>完全に再起動</strong>する</li>
-  <li>ブラウザの履歴から <code>figharvest.starrydata2.org</code> の<strong>認証情報を削除</strong>する
-      <br>(Chrome: 設定 → プライバシーとセキュリティ → 閲覧履歴データの削除 → "パスワードとその他のログインデータ")</li>
+  <li><strong>Close all tabs and windows</strong> for this site <code>figharvest.starrydata2.org</code></li>
+  <li><strong>Fully restart your browser</strong></li>
+  <li><strong>Clear the stored credentials</strong> for <code>figharvest.starrydata2.org</code> from your browser history
+      <br>(Chrome: Settings → Privacy and security → Clear browsing data → "Passwords and other sign-in data")</li>
 </ul>
 <div class="note">
-  <strong>再度アクセスする場合:</strong> 下のボタンを押すとトップページに戻ります。
-  ブラウザがキャッシュしている資格情報で自動ログインされる可能性があるため、
-  別ユーザーでログインしたい場合は上記の手順で認証情報をクリアしてください。
+  <strong>Coming back later:</strong> the button below takes you back to the top page.
+  Your browser may auto-login with cached credentials, so if you want to sign in as a different user,
+  clear the credentials using the steps above first.
 </div>
-<a class="btn" href="/">トップページに戻る</a>
+<a class="btn" href="/">Back to top page</a>
 </div>
 <script>
   try {
