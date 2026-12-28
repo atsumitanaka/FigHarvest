@@ -1290,13 +1290,16 @@ def _render_sidebar():
     st.sidebar.header("🔗 wpd-auto backend")
     _NIMS = "http://starryai.nims.go.jp/wpd-auto/"
     _LOCAL_PROXY = "http://localhost:8080/wpd-auto/"
-    # Mode set is kept minimal — most curators want "NIMS" for the stock
-    # backend, or "ローカル proxy" to get the dataset multi-select
-    # checkbox PR by pointing both URLs at dev_proxy. The old split
-    # modes (Harvest UI + NIMS API, Harvest local) + the raw Custom
-    # text inputs were only useful for Dev; moved behind a toggle so
-    # they're not a daily stumbling block.
+    # Same-origin (sakura VPS) deployment: the figharvest server itself
+    # hosts wpd-auto under /wpd-auto/ via nginx; the Streamlit backend
+    # reaches the wpd-auto backend directly on loopback. Keeps iframe
+    # traffic over HTTPS + Basic auth (same credentials as figharvest)
+    # and API traffic off the public network entirely.
+    _SAKURA_IFRAME = "/wpd-auto/"
+    _SAKURA_API = "http://127.0.0.1:7870/"
     _WPD_MODES = {
+        "Sakura VPS (local backend + same-origin iframe)":
+            (_SAKURA_IFRAME, _SAKURA_API),
         "NIMS production (live, no auth, anyone can use)":
             (_NIMS, _NIMS),
         "Local proxy (has PR features, needs dev_proxy.py running)":
@@ -1307,9 +1310,10 @@ def _render_sidebar():
         options=list(_WPD_MODES.keys()),
         index=0,
         key="_wpd_auto_mode",
-        help="Pick the local proxy if you want PR features "
-             "(Delete Selected Datasets etc.). "
-             "If dev_proxy.py isn't running the iframe will be blank.",
+        help="Sakura VPS: wpd-auto is co-hosted on this VPS at /wpd-auto/. "
+             "NIMS production: the intranet one at starryai.nims.go.jp "
+             "(server-side calls fail from sakura — NIMS-only). "
+             "Local proxy: dev_proxy.py on your Mac.",
     )
     _iframe, _api = _WPD_MODES[_mode]
     st.session_state["_wpd_auto_iframe"] = _iframe
